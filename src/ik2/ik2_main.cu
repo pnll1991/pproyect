@@ -25,6 +25,7 @@
 #include "ik2_cpu_deep.hpp"
 #include "ik2_draft.hpp"
 #include "ik2_kernels.cuh"
+#include "../ds4/ds4_logprobs.hpp"
 #include "strata/artifact/gguf_reader.hpp"
 
 #include <cublas_v2.h>
@@ -2441,7 +2442,7 @@ struct HostExpertPlan {
 HostExpertPlan host_plan;
 
 void prepare_host_experts(Model& model, size_t bytes_needed, int depth) {
-#ifdef IK2_HOST_AVX2
+#if defined(IK2_HOST_AVX2) && !defined(_MSC_VER)
     static int threads = getenv("IK2_DEEP_CPU_THREADS") ? std::max(0, atoi(getenv("IK2_DEEP_CPU_THREADS"))) : 0;
     if (!threads || !__builtin_cpu_supports("avx2") || !__builtin_cpu_supports("fma") ||
         !__builtin_cpu_supports("f16c"))
@@ -2845,42 +2846,43 @@ void fast_token(Model& M, int tok, int pos, OutMode out_mode, std::vector<float>
 // window's queries, the convs' histories and inputs kept for a rollback - and its launches replayed as one CUDA graph
 // a window size.  The dense products are the tensor cores' (q8_tile, the prompt path's arithmetic).
 constexpr int kBlockMax = 8;
+constexpr int kFastBlockMax = 32;
 struct BlockBufs {
     bool ready = false;
-    float* emb_h = nullptr;      // pinned [kBlockMax][C]: the window's embedding rows
-    int* pos_h = nullptr;        // pinned [kBlockMax]: its positions
+    float* emb_h = nullptr;      // pinned [kFastBlockMax][C]: the window's embedding rows
+    int* pos_h = nullptr;        // pinned [kFastBlockMax]: its positions
     int* slot_ids_h = nullptr;   // pinned [kMaxParallel]: slot ids for fast_slots
     int* slot_ids_d = nullptr;   // device [kMaxParallel]: slot ids for fast_slots
-    float* logits_h = nullptr;   // pinned [kBlockMax][n_vocab] (kLogits)
+    float* logits_h = nullptr;   // pinned [kFastBlockMax][n_vocab] (kLogits)
     const uint8_t** blob = nullptr;   // group_route's arrays, device
     int *n = nullptr, *tok = nullptr, *row = nullptr, *inv = nullptr;
     float *sg = nullptr, *su = nullptr, *wt = nullptr;
-    float* lp_msg = nullptr;     // a pass's messages, [n_core][4][kBlockMax][C]
+    float* lp_msg = nullptr;     // a pass's messages, [n_core][4][kFastBlockMax][C]
     k::ConvRec* recs[kMaxParallel] = {};   // per-slot visit conv records (rollback_block)
     int n_recs = 0;
-    int *cand_d = nullptr, *cand_h = nullptr;   // kCand: each row's k::cand_topk out, [kBlockMax][2 + 2 kCandCap]
+    int *cand_d = nullptr, *cand_h = nullptr;   // kCand: each row's k::cand_topk out, [kFastBlockMax][2 + 2 kCandCap]
 };
 BlockBufs g_blk;
-FastGraph g_bgraph[kBlockMax + 1][4];   // by window size and OutMode (single active slot, evicted on slot switch)
+FastGraph g_bgraph[kFastBlockMax + 1][4];   // by window size and OutMode (single active slot, evicted on slot switch)
 int g_bgraph_slot = -1;
 FastGraph g_mgraph[kMaxParallel + 1][2][4];           // multi-slot batch: by B, context tier, and OutMode
 
 void block_init(Model& M) {
     if (g_blk.ready) return;
     const Config& c = M.c;
-    const int C = c.C, KD = c.KV * c.D, S = kBlockMax * c.K;
-    CU(cudaHostAlloc(&g_blk.emb_h, (size_t) kBlockMax * C * 4, cudaHostAllocPortable));
-    CU(cudaHostAlloc(&g_blk.pos_h, (size_t) kBlockMax * 4, cudaHostAllocPortable));
+    const int C = c.C, KD = c.KV * c.D, S = kFastBlockMax * c.K;
+    CU(cudaHostAlloc(&g_blk.emb_h, (size_t) kFastBlockMax * C * 4, cudaHostAllocPortable));
+    CU(cudaHostAlloc(&g_blk.pos_h, (size_t) kFastBlockMax * 4, cudaHostAllocPortable));
     CU(cudaHostAlloc(&g_blk.slot_ids_h, (size_t) kMaxParallel * 4, cudaHostAllocPortable));
     g_blk.slot_ids_d = dalloc<int>(kMaxParallel);
-    CU(cudaHostAlloc(&g_blk.logits_h, (size_t) kBlockMax * c.n_vocab * 4, cudaHostAllocPortable));
-    CU(cudaHostAlloc(&g_blk.cand_h, (size_t) kBlockMax * (2 + 2 * kCandCap) * 4, cudaHostAllocPortable));
-    g_blk.cand_d = dalloc<int>((size_t) kBlockMax * (2 + 2 * kCandCap));
+    CU(cudaHostAlloc(&g_blk.logits_h, (size_t) kFastBlockMax * c.n_vocab * 4, cudaHostAllocPortable));
+    CU(cudaHostAlloc(&g_blk.cand_h, (size_t) kFastBlockMax * (2 + 2 * kCandCap) * 4, cudaHostAllocPortable));
+    g_blk.cand_d = dalloc<int>((size_t) kFastBlockMax * (2 + 2 * kCandCap));
     g_blk.blob = dalloc<const uint8_t*>(S);
     g_blk.n = dalloc<int>(S), g_blk.inv = dalloc<int>(S);
     g_blk.tok = dalloc<int>((size_t) S * k::kGroupMax), g_blk.row = dalloc<int>((size_t) S * k::kGroupMax);
     g_blk.sg = dalloc<float>(S), g_blk.su = dalloc<float>(S), g_blk.wt = dalloc<float>(S);
-    if (c.n_pass > 1) g_blk.lp_msg = dalloc<float>((size_t) (c.core1 - c.core0) * 4 * kBlockMax * C);
+    if (c.n_pass > 1) g_blk.lp_msg = dalloc<float>((size_t) (c.core1 - c.core0) * 4 * kFastBlockMax * C);
     if (!M.V.empty() && M.V[0].rec_old[0] && M.V[0].rec_x[0]) {
         for (int sl = 0; sl < g_parallel; ++sl) {
             std::vector<k::ConvRec> recs;
@@ -3122,7 +3124,7 @@ void fast_block_launches(Model& M, Work& W, int T, OutMode out_mode, int slot = 
 void fast_block(Model& M, const int* tok, int T, int pos0, OutMode out_mode, std::vector<float>& logits_out,
                 std::vector<int>* argmax_out, int slot = 0) {
     const Config& c = M.c;
-    if (T < 1 || T > kBlockMax) die("fast_block: a window of 1 .. 8 tokens");
+    if (T < 1 || T > kFastBlockMax) die("fast_block: a window of 1 .. 32 tokens");
     if (!g_blk.ready) block_init(M);
     Work& W = dev_work(0);
     const size_t rb = (size_t) c.C / k::block_values(M.embd_type) * k::block_bytes(M.embd_type);
@@ -3135,7 +3137,7 @@ void fast_block(Model& M, const int* tok, int T, int pos0, OutMode out_mode, std
     } else {
         if (g_bgraph_slot != slot) {
             CU(cudaStreamSynchronize(g_s));
-            for (int k = 0; k <= kBlockMax; ++k)
+            for (int k = 0; k <= kFastBlockMax; ++k)
                 for (int m = 0; m < 4; ++m) {
                     if (g_bgraph[k][m].exec) CU(cudaGraphExecDestroy(g_bgraph[k][m].exec));
                     if (g_bgraph[k][m].graph) CU(cudaGraphDestroy(g_bgraph[k][m].graph));
@@ -3655,26 +3657,227 @@ struct SpecCtl {
     }
 };
 
+// Exact full-vocab log-probabilities + top-k over row-strided FP32 logits [T][ld] (valid columns 0..V-1).
+// Reuses strata::ds4::{LogprobRow, LpStride, lse_merge, lp_before} so the math and wire format match ds4 / OpenAI.
+constexpr int kIk2LpThreads = 256;
+
+__global__ void __launch_bounds__(kIk2LpThreads)
+ik2_logprob_rows_kernel(const float* __restrict__ logits, int ld, int V,
+                        const int* __restrict__ ids, int k,
+                        strata::ds4::LogprobRow* __restrict__ out) {
+    __shared__ float sm[32], ss[32];
+    __shared__ int si[32];
+    __shared__ float lse_sh, wv_sh;
+    __shared__ int wi_sh;
+    const int t = blockIdx.x, tid = threadIdx.x, nt = blockDim.x, lane = tid & 31, w = tid >> 5, nw = nt >> 5;
+    const float* l = logits + (size_t) t * ld;
+    strata::ds4::LpStride st;
+    for (int v = tid; v < V; v += nt) st.push(l[v], v, k);
+    float m = st.m, s = st.s;
+    for (int o = 16; o > 0; o >>= 1)
+        strata::ds4::lse_merge(m, s, __shfl_xor_sync(0xffffffffu, m, o), __shfl_xor_sync(0xffffffffu, s, o));
+    if (lane == 0) sm[w] = m, ss[w] = s;
+    __syncthreads();
+    if (tid == 0) {
+        for (int i = 1; i < nw; ++i) strata::ds4::lse_merge(m, s, sm[i], ss[i]);
+        lse_sh = m == -INFINITY ? -INFINITY : m + logf(s);
+    }
+    __syncthreads();
+    const float lse = lse_sh;
+    strata::ds4::LogprobRow& o = out[t];
+    if (tid == 0) {
+        const int id = ids[t];
+        o.id = id;
+        o.lp = id >= 0 && id < V ? l[id] - lse : __int_as_float(0x7fc00000);
+    }
+    int n = 0, hp = 0;
+    for (; n < k; ++n) {
+        float bv = hp < st.tn ? st.tv[hp] : -INFINITY;
+        int bi = hp < st.tn ? st.ti[hp] : 0x7fffffff;
+        for (int q = 16; q > 0; q >>= 1) {
+            const float ov = __shfl_xor_sync(0xffffffffu, bv, q);
+            const int oi = __shfl_xor_sync(0xffffffffu, bi, q);
+            if (strata::ds4::lp_before(ov, oi, bv, bi)) bv = ov, bi = oi;
+        }
+        if (lane == 0) sm[w] = bv, si[w] = bi;
+        __syncthreads();
+        if (tid == 0) {
+            for (int i = 1; i < nw; ++i)
+                if (strata::ds4::lp_before(sm[i], si[i], bv, bi)) bv = sm[i], bi = si[i];
+            wv_sh = bv, wi_sh = bi;
+        }
+        __syncthreads();
+        bv = wv_sh, bi = wi_sh;
+        if (bi == 0x7fffffff) break;
+        if (tid == 0) o.top[n] = bi, o.top_lp[n] = bv - lse;
+        if (hp < st.tn && st.ti[hp] == bi) ++hp;
+    }
+    if (tid == 0) o.n = n;
+}
+
+static void ik2_compute_logprobs_gpu(const float* logits_d, int ld, int V, int T,
+                                     const int* ids_h, int k,
+                                     strata::ds4::LogprobRow* out_h, cudaStream_t stream) {
+    if (T <= 0) return;
+    k = std::clamp(k, 0, strata::ds4::kTopLogprobs);
+    int dev = 0;
+    CU(cudaGetDevice(&dev));
+    struct LpScratch {
+        int cap = 0;
+        int* ids_d = nullptr;
+        strata::ds4::LogprobRow* out_d = nullptr;
+    };
+    static LpScratch sc[8];
+    LpScratch& buf = sc[dev & 7];
+    if (buf.cap < T) {
+        if (buf.ids_d) CU(cudaFree(buf.ids_d));
+        if (buf.out_d) CU(cudaFree(buf.out_d));
+        const int ncap = std::max(T, kBlockMax);
+        buf.ids_d = dalloc<int>((size_t) ncap);
+        buf.out_d = dalloc<strata::ds4::LogprobRow>((size_t) ncap);
+        buf.cap = ncap;
+    }
+    CU(cudaMemcpyAsync(buf.ids_d, ids_h, (size_t) T * sizeof(int), cudaMemcpyHostToDevice, stream));
+    ik2_logprob_rows_kernel<<<T, kIk2LpThreads, 0, stream>>>(logits_d, ld, V, buf.ids_d, k, buf.out_d);
+    CU(cudaGetLastError());
+    CU(cudaMemcpyAsync(out_h, buf.out_d, (size_t) T * sizeof(strata::ds4::LogprobRow), cudaMemcpyDeviceToHost, stream));
+    CU(cudaStreamSynchronize(stream));
+}
+
+// O(1) 4-gram Hybrid Suffix Lookup with AIMD adaptive window (8 -> 16 -> 32 -> 64, inspired by qwen4_fast Wave 4.5):
+// When a 4-gram suffix matches earlier in prompt+output with >=4 continuation tokens, bypasses
+// DSpark neural propose() and verifies in fast_block (B<=8) or batched forward() (B=16..64) with 0-diff parity.
+// Controlled by IK2_HYBRID_NGRAM (default: 1) and IK2_HYBRID_MAX_T (default: 64).
+struct HybridNgram4 {
+    static constexpr int kMaxT = 64;
+    struct PosRing {
+        int p[4] = {-1, -1, -1, -1};
+        int n = 0;
+    };
+    std::unordered_map<uint64_t, PosRing> map;
+    size_t indexed = 0;
+    int aimd_win = kBlockMax;
+    uint64_t steps = 0, offered = 0, accepted = 0;
+
+    static bool enabled() {
+        const char* e = getenv("IK2_HYBRID_NGRAM");
+        return !(e && !std::atoi(e));
+    }
+    static int max_t_cap() {
+        const char* e = getenv("IK2_HYBRID_MAX_T");
+        return e ? std::clamp(std::atoi(e), kBlockMax, kMaxT) : kFastBlockMax;
+    }
+    static uint64_t hash4(int a, int b, int c, int d) {
+        uint64_t h = (uint64_t) (uint32_t) a * 0x9E3779B97F4A7C15ULL;
+        h ^= (uint64_t) (uint32_t) b * 0xBF58476D1CE4E5B9ULL;
+        h ^= (uint64_t) (uint32_t) c * 0x94D049BB133111EBULL;
+        h ^= (uint64_t) (uint32_t) d * 0x517CC1B727220A95ULL;
+        return h;
+    }
+    void reset(size_t reserve_hint = 0) {
+        map.clear();
+        if (reserve_hint > 64) map.reserve(std::min<size_t>(reserve_hint, 131072));
+        indexed = 0;
+        aimd_win = kBlockMax;
+        steps = offered = accepted = 0;
+    }
+    void sync(const std::vector<int>& h) {
+        if (h.size() < 4) return;
+        size_t start = std::max<size_t>(3, indexed);
+        for (size_t idx = start; idx < h.size(); ++idx) {
+            auto& ring = map[hash4(h[idx - 3], h[idx - 2], h[idx - 1], h[idx])];
+            ring.p[ring.n & 3] = (int) idx;
+            ring.n++;
+        }
+        indexed = h.size();
+    }
+    void update_aimd(int proposed, int acc) {
+        if (acc == proposed) aimd_win = std::min(max_t_cap(), aimd_win * 2);
+        else if (acc * 2 < proposed) aimd_win = std::max(kBlockMax, aimd_win / 2);
+    }
+    int propose(const std::vector<int>& h, int anchor, int room_k, int* out, bool allow_wide) {
+        const size_t hs = h.size();
+        if (hs < 3 || room_k < 4) return 0;
+        const int a = h[hs - 3], b = h[hs - 2], c = h[hs - 1];
+        auto it = map.find(hash4(a, b, c, anchor));
+        if (it == map.end()) return 0;
+        const PosRing& ring = it->second;
+        const int cnt = std::min(4, ring.n);
+        int mpos = -1, best_ctx = -1, best_avail = 0;
+        const int cap_t = allow_wide ? std::min(max_t_cap(), room_k + 1) : std::min(kBlockMax, room_k + 1);
+        for (int r = 0; r < cnt; ++r) {
+            const int cand = ring.p[(ring.n - 1 - r) & 3];   // most recent first
+            if (cand < 3 || cand >= (int) hs - 1) continue;
+            if (h[cand - 3] != a || h[cand - 2] != b || h[cand - 1] != c || h[cand] != anchor) continue;
+            const int avail = (int) hs - 1 - cand;
+            if (avail < 4) continue;
+            int ctx = 4;
+            while (ctx < 16 && cand - ctx >= 0 && (int) hs - (ctx - 1) > 0 &&
+                   h[cand - ctx] == h[hs - ctx]) {
+                ++ctx;
+            }
+            if (ctx > best_ctx || (ctx == best_ctx && avail > best_avail && best_avail < cap_t)) {
+                best_ctx = ctx;
+                best_avail = avail;
+                mpos = cand;
+            }
+        }
+        if (mpos < 0 || best_avail < 4) return 0;
+        int target_t = kBlockMax;
+        if (allow_wide) {
+            if (best_ctx >= 8 && best_avail >= 16) aimd_win = std::max(aimd_win, std::min(32, max_t_cap()));
+            const int w = std::min(aimd_win, cap_t);
+            if      (w >= 64 && best_avail >= 32) target_t = 64;
+            else if (w >= 32 && best_avail >= 16) target_t = 32;
+            else if (w >= 16 && best_avail >= 8)  target_t = 16;
+            else target_t = kBlockMax;
+        }
+        const int max_k = std::min(target_t - 1, room_k);
+        const int k = std::min(max_k, best_avail);
+        if (k < 4) return 0;
+        for (int j = 0; j < k; ++j) out[j] = h[mpos + 1 + j];
+        return k;
+    }
+};
+
+void forward(Model& M, const int* tok, int T, int pos0, bool all_logits, OutMode out_mode, const std::string& dump,
+             std::vector<float>& logits_out, std::vector<int>* argmax_out, double& t_exp, int slot);
+void rollback(Model& M, int n, int slot);
+
 // One speculative step: the anchor (the last chosen token, not run yet) at position P, B - 1 drafts after it, the B
 // verified as one window.  next: the tokens chosen after the anchor - the accepted drafts and the target's own next
 // token (the last: not run yet, the next step's anchor), cut after a stop token.  The anchor and next but its last
 // are then in the cache, the convs' histories taken back to them and the drafter's context written for them.
 void spec_step(Model& M, ik2::draft::Drafter* drafter, int anchor, int P, int B, const SampleCfg& sc,
-               const std::vector<int>& stops, std::vector<int>& next, int slot = 0) {
+               const std::vector<int>& stops, std::vector<int>& next, int slot = 0,
+               int lp_k = -1, std::vector<strata::ds4::LogprobRow>* lp_out = nullptr,
+               const int* override_dr = nullptr) {
     const Config& c = M.c;
-    static float *raw = nullptr, *anchor_h = nullptr;
-    if (!raw) raw = dalloc<float>(c.C), anchor_h = dalloc<float>(c.C);
-    embed_row(M, anchor, raw, anchor_h);
-    int dr[kBlockMax];
-    ik2::draft::propose(drafter, anchor, anchor_h, P, nullptr, c.n_rows, c.n_vocab, dr, B - 1);
-    int tk[kBlockMax];
+    int dr[HybridNgram4::kMaxT];
+    if (override_dr) {
+        for (int j = 0; j < B - 1; ++j) dr[j] = override_dr[j];
+    } else {
+        static float *raw = nullptr, *anchor_h = nullptr;
+        if (!raw) raw = dalloc<float>(c.C), anchor_h = dalloc<float>(c.C);
+        embed_row(M, anchor, raw, anchor_h);
+        ik2::draft::propose(drafter, anchor, anchor_h, P, nullptr, c.n_rows, c.n_vocab, dr, B - 1);
+    }
+    int tk[HybridNgram4::kMaxT];
     tk[0] = anchor;
     for (int j = 1; j < B; ++j) tk[j] = dr[j - 1];
     next.clear();
     std::vector<float> lo;
+    const bool wide_fwd = (B > kFastBlockMax);
     if (sc.temp <= 0) {
         std::vector<int> g;
-        fast_block(M, tk, B, P, OutMode::kArgmax, lo, &g, slot);
+        if (wide_fwd) {
+            double t_exp_unused = 0.0;
+            g_rec = true;
+            forward(M, tk, B, P, true, OutMode::kArgmax, std::string(), lo, &g, t_exp_unused, slot);
+            g_rec = false;
+        } else {
+            fast_block(M, tk, B, P, OutMode::kArgmax, lo, &g, slot);
+        }
         int n = 0;
         while (n < B - 1 && dr[n] == g[n]) ++n;
         for (int j = 0; j < n; ++j) next.push_back(dr[j]);
@@ -3714,7 +3917,15 @@ void spec_step(Model& M, ik2::draft::Drafter* drafter, int anchor, int P, int B,
             break;
         }
     const int m = (int) next.size();   // (the anchor and next[0 .. m - 2] are kept: m positions)
-    if (m < B) block_rollback(m, slot);
+    if (lp_k >= 0 && lp_out) {
+        if (sc.temp <= 0) k::softcap(dev_work(0).logits, (size_t) m * c.n_rows, c.logit_cap, g_s);
+        lp_out->resize((size_t) m);
+        ik2_compute_logprobs_gpu(dev_work(0).logits, c.n_rows, c.n_vocab, m, next.data(), lp_k, lp_out->data(), g_s);
+    }
+    if (m < B) {
+        if (wide_fwd) rollback(M, m, slot);
+        else block_rollback(m, slot);
+    }
     ik2::draft::write_context(drafter, g_taps, g_taps_ld, 0, m, P);
     ik2::draft::set_f_rnn(drafter, g_taps, g_taps_ld, m - 1);
 }
@@ -5632,7 +5843,9 @@ int main(int argc, char** argv) {
             const size_t cc[4] = {KD, KD, C, C};
             for (int i = 0; i < 4; ++i) {
                 Vi.rec_old[i] = dalloc<float>(3 * cc[i]);
-                Vi.rec_x[i] = dalloc<float>((size_t) ik2::draft::kBlock * cc[i]);
+                const int rec_cap = HybridNgram4::enabled() ? std::max(ik2::draft::kBlock, HybridNgram4::max_t_cap())
+                                                            : ik2::draft::kBlock;
+                Vi.rec_x[i] = dalloc<float>((size_t) rec_cap * cc[i]);
             }
         }
         std::printf("drafter: %s, %.2f GiB of VRAM, %.1f s\n", draft_path.c_str(),
@@ -7310,7 +7523,8 @@ int main(int argc, char** argv) {
             eos_ids.push_back(199999);   // (Inkling 2's <|endoftext|>)
         }
         if (serve_maya) {
-            std::printf("INFO engine=ik2 engine_kind=ik2 model=Inkling-2 kv=%s ctx=%d gpus=%d resident=%d\n", g_kv_fp8 ? "fp8" : "f16", ctx, n_gpu, g_fast ? 1 : 0);
+            std::printf("INFO engine=ik2 engine_kind=ik2 model=Inkling-2 kv=%s ctx=%d gpus=%d resident=%d logprobs=%d\n",
+                        g_kv_fp8 ? "fp8" : "f16", ctx, n_gpu, g_fast ? 1 : 0, strata::ds4::kTopLogprobs);
             std::printf("READY %d stop\n", ctx);
         } else {
             std::printf("@READY ctx %d\n", ctx);
@@ -7363,7 +7577,7 @@ int main(int argc, char** argv) {
         while (next_line(line)) {
             std::istringstream in(line);
             std::string cmd, stops_s, ids_s, emb_path;
-            int max_new = 0, top_k = 0, pen_last_n = 64;
+            int max_new = 0, top_k = 0, pen_last_n = 64, req_lp_k = -1;
             double temp = 0, top_p = 1, min_p = 0;
             double pen_rep = 1.0, pen_freq = 0.0, pen_pres = 0.0;
             long long seed = -1;
@@ -7407,6 +7621,7 @@ int main(int argc, char** argv) {
                     else if (k == "penalty_present") pen_pres = std::atof(v.c_str());
                     else if (k == "penalty_last_n") pen_last_n = std::atoi(v.c_str());
                     else if (k == "seed") seed = std::atoll(v.c_str());
+                    else if (k == "logprobs") req_lp_k = std::clamp(std::atoi(v.c_str()), 0, strata::ds4::kTopLogprobs);
                 }
                 stops = eos_ids;
             } else {
@@ -7589,6 +7804,12 @@ int main(int argc, char** argv) {
             const bool has_pen = req_sc.has_penalties();
             const bool turn_spec = spec_on && (int) hist.size() < draft_max_p;
             if (turn_spec) sctl.begin_request((int) hist.size(), temp <= 0);
+            const bool hybrid_on = turn_spec && !has_pen && HybridNgram4::enabled();
+            HybridNgram4 hybrid;
+            if (hybrid_on) {
+                hybrid.reset(hist.size() + 256);
+                hybrid.sync(hist);
+            }
             const uint64_t sctl_acc0 = sctl.accepted, sctl_dr0 = sctl.drafted;
             auto pick_top = [&](std::vector<std::pair<float, int>>& cd) -> int {
                 const auto dist = sample_dist(cd, req_sc);
@@ -7615,6 +7836,21 @@ int main(int argc, char** argv) {
             // IK2_CAND=0: sampling takes the whole vocabulary's logits from the device every token
             const bool use_cand = !has_pen && !(getenv("IK2_CAND") && !std::atoi(getenv("IK2_CAND")));
             bool cand = false;   // the last token's logits came as candidates (g_cand), not in `last`
+            auto compute_host_lp = [&](const float* row, int t_id) -> strata::ds4::LogprobRow {
+                strata::ds4::LogprobRow r;
+                const int32_t* hp = nullptr;
+                int hn = 0;
+                if (has_pen && !hist.empty()) {
+                    const size_t win = pen_last_n < 0 ? hist.size() : std::min<size_t>(hist.size(), (size_t) pen_last_n);
+                    hp = reinterpret_cast<const int32_t*>(hist.data() + (hist.size() - win));
+                    hn = (int) win;
+                }
+                strata::ds4::logprob_row_host(row, c.n_vocab, hp, hn, (float) pen_rep, (float) pen_freq,
+                                              (float) pen_pres, t_id, req_lp_k, r);
+                return r;
+            };
+            strata::ds4::LogprobRow pending_lp;
+            bool has_pending_lp = false;
             const char* reason = "length";
             int n_out = 0;
             int greedy_tok = temp <= 0 && !last.empty() ? pick(last.data()) : -1;
@@ -7639,13 +7875,26 @@ int main(int argc, char** argv) {
                 pending_sample = -1;
                 ++n_out;
                 std::printf(serve_maya ? "T %d\n" : "@TOK %d\n", tok);
+                if (serve_maya && req_lp_k >= 0) {
+                    strata::ds4::LogprobRow lp_row;
+                    if (has_pending_lp) {
+                        lp_row = pending_lp;
+                        has_pending_lp = false;
+                    } else if (cand) {
+                        Work& Wlp = dev_work(g_fast ? 0 : g_cur);
+                        ik2_compute_logprobs_gpu(Wlp.logits, c.n_rows, c.n_vocab, 1, &tok, req_lp_k, &lp_row, g_s);
+                    } else if (!last.empty()) {
+                        lp_row = compute_host_lp(last.data(), tok);
+                    }
+                    std::printf("%s\n", strata::ds4::lp_line(-1, lp_row).c_str());
+                }
                 std::fflush(stdout);
                 if (std::find(stops.begin(), stops.end(), tok) != stops.end()) {
                     reason = "stop";
                     break;
                 }
                 if (i + 1 == max_new) break;
-                if (suffix_window && !has_pen && i >= suffix_at) {
+                if (suffix_window && !has_pen && req_lp_k < 0 && i >= suffix_at) {
                     std::vector<int> next;
                     const int n =
                         verify_suffix(M, hist, tok, max_new - i - 1, stops, next, t_exp, suffix_stats, suffix_sample);
@@ -7675,15 +7924,37 @@ int main(int argc, char** argv) {
                 }
                 const int cur_P = (int) hist.size();
                 const bool step_spec = turn_spec && cur_P < draft_max_p;
-                const int B = (step_spec && !has_pen) ? sctl.choose(std::min(max_new - i - 1, ctx - cur_P), cur_P) : 1;
+                const int room = std::min(max_new - i - 1, ctx - cur_P);
+                int hyb_dr[HybridNgram4::kMaxT];
+                int hyb_k = 0;
+                if (step_spec && hybrid_on && room >= 5) {
+                    hybrid.sync(hist);
+                    const bool allow_wide = (temp <= 0 && req_lp_k < 0);
+                    hyb_k = hybrid.propose(hist, tok, room - 1, hyb_dr, allow_wide);
+                }
+                const int B = hyb_k >= 4 ? (hyb_k + 1)
+                            : (step_spec && !has_pen) ? sctl.choose(room, cur_P) : 1;
                 if (B >= 2) {
                     std::vector<int> next;
+                    std::vector<strata::ds4::LogprobRow> spec_lps;
                     const double ts = now();
-                    spec_step(M, drafter, tok, cur_P, B, req_sc, stops, next);
-                    sctl.took_spec(B, (int) next.size() - 1, now() - ts, cur_P);
+                    spec_step(M, drafter, tok, cur_P, B, req_sc, stops, next, 0,
+                              serve_maya ? req_lp_k : -1, (serve_maya && req_lp_k >= 0) ? &spec_lps : nullptr,
+                              hyb_k >= 4 ? hyb_dr : nullptr);
+                    if (hyb_k >= 4) {
+                        const int acc = (int) next.size() - 1;
+                        hybrid.steps++;
+                        hybrid.offered += (uint64_t) hyb_k;
+                        hybrid.accepted += (uint64_t) acc;
+                        hybrid.update_aimd(hyb_k, acc);
+                    } else {
+                        sctl.took_spec(B, (int) next.size() - 1, now() - ts, cur_P);
+                    }
                     hist.push_back(tok);
                     for (size_t j = 0; j + 1 < next.size(); ++j) {
                         std::printf(serve_maya ? "T %d\n" : "@TOK %d\n", next[j]);
+                        if (serve_maya && req_lp_k >= 0 && j < spec_lps.size())
+                            std::printf("%s\n", strata::ds4::lp_line(-1, spec_lps[j]).c_str());
                         hist.push_back(next[j]);
                     }
                     draft_max_pos = std::max(draft_max_pos, (int) hist.size());
@@ -7692,6 +7963,10 @@ int main(int argc, char** argv) {
                     i += (int) next.size() - 1;
                     if (temp <= 0) greedy_tok = next.back();
                     else pending_sample = next.back();
+                    if (serve_maya && req_lp_k >= 0 && !spec_lps.empty()) {
+                        pending_lp = spec_lps.back();
+                        has_pending_lp = true;
+                    }
                     last.clear();
                     cand = false;
                     if (g_cancel) {
@@ -7706,6 +7981,13 @@ int main(int argc, char** argv) {
                     std::vector<int> ag;
                     forward(M, &tok, 1, cur_P, false, OutMode::kArgmax, std::string(), lo, &ag, t_exp);
                     greedy_tok = ag[0];
+                    if (serve_maya && req_lp_k >= 0) {
+                        Work& Wlp = dev_work(g_fast ? 0 : g_cur);
+                        k::softcap(Wlp.logits, (size_t) c.n_rows, c.logit_cap, g_s);
+                        ik2_compute_logprobs_gpu(Wlp.logits, c.n_rows, c.n_vocab, 1, &greedy_tok, req_lp_k,
+                                                 &pending_lp, g_s);
+                        has_pending_lp = true;
+                    }
                     last.clear();
                 } else {
                     std::vector<float> lo;
@@ -7916,6 +8198,14 @@ int main(int argc, char** argv) {
         const int cli_draft_max_p = getenv("IK2_DRAFT_MAX_P") ? std::max(0, atoi(getenv("IK2_DRAFT_MAX_P")))
                                                               : ik2::draft::max_cap(drafter);
         const bool cli_turn_spec = (int) prompt.size() < cli_draft_max_p;
+        const bool cli_hybrid_on = cli_turn_spec && HybridNgram4::enabled();
+        HybridNgram4 cli_hybrid;
+        std::vector<int> cli_hist;
+        if (cli_hybrid_on) {
+            cli_hist = prompt;
+            cli_hybrid.reset(prompt.size() + (size_t) gen);
+            cli_hybrid.sync(cli_hist);
+        }
         int anchor = first_best, P = (int) prompt.size();
         if (cli_turn_spec) ctl.begin_request(P, true);
         out.push_back(anchor);
@@ -7924,7 +8214,13 @@ int main(int argc, char** argv) {
         while ((int) out.size() < gen && P < ctx) {
             const int room = std::min(gen - (int) out.size(), ctx - P);
             const bool step_spec = cli_turn_spec && P < cli_draft_max_p;
-            const int B = step_spec ? ctl.choose(room, P) : 1;
+            int hyb_dr[HybridNgram4::kMaxT];
+            int hyb_k = 0;
+            if (step_spec && cli_hybrid_on && room >= 5) {
+                cli_hybrid.sync(cli_hist);
+                hyb_k = cli_hybrid.propose(cli_hist, anchor, room - 1, hyb_dr, true);
+            }
+            const int B = hyb_k >= 4 ? (hyb_k + 1) : (step_spec ? ctl.choose(room, P) : 1);
             const double ts = now();
             if (B < 2) {
                 std::vector<float> lo;
@@ -7935,15 +8231,35 @@ int main(int argc, char** argv) {
                     ik2::draft::set_f_rnn(drafter, g_taps, g_taps_ld, 0);
                     ctl.took_plain(now() - ts, P);
                 }
+                if (cli_hybrid_on) cli_hist.push_back(anchor);
                 anchor = ag[0], P += 1;
                 out.push_back(anchor);
                 continue;
             }
-            spec_step(M, drafter, anchor, P, B, sc, std::vector<int>{}, next);
-            ctl.took_spec(B, (int) next.size() - 1, now() - ts, P);
+            spec_step(M, drafter, anchor, P, B, sc, std::vector<int>{}, next, 0, -1, nullptr,
+                      hyb_k >= 4 ? hyb_dr : nullptr);
+            if (hyb_k >= 4) {
+                const int acc = (int) next.size() - 1;
+                cli_hybrid.steps++;
+                cli_hybrid.offered += (uint64_t) hyb_k;
+                cli_hybrid.accepted += (uint64_t) acc;
+                cli_hybrid.update_aimd(hyb_k, acc);
+            } else {
+                ctl.took_spec(B, (int) next.size() - 1, now() - ts, P);
+            }
+            if (cli_hybrid_on) {
+                cli_hist.push_back(anchor);
+                for (size_t j = 0; j + 1 < next.size(); ++j) cli_hist.push_back(next[j]);
+            }
             for (int j = 0; j < (int) next.size() && (int) out.size() < gen; ++j) out.push_back(next[j]);
             P += (int) next.size();
             anchor = next.back();
+        }
+        if (cli_hybrid.steps) {
+            std::fprintf(stderr, "hybrid_ngram4: %llu steps, accepted %llu/%llu (%.1f%%)\n",
+                         (unsigned long long) cli_hybrid.steps, (unsigned long long) cli_hybrid.accepted,
+                         (unsigned long long) cli_hybrid.offered,
+                         100.0 * (double) cli_hybrid.accepted / std::max<uint64_t>(1, cli_hybrid.offered));
         }
         for (size_t j = 0; j < out.size(); ++j) std::printf("%d%s", out[j], j + 1 < out.size() ? "," : "\n");
     } else if (drafter) {

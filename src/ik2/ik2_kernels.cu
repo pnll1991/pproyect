@@ -5981,22 +5981,36 @@ __global__ void group_route_kernel(const int* __restrict__ top, const float* __r
                                    const uint8_t* const* __restrict__ tab, const float* sg_t, const float* su_t,
                                    const float* sd_t, const uint8_t** blob, int* n, int* tok, int* row, float* sg,
                                    float* su, float* wt, int* inv) {
-    __shared__ int ex[64], lead[64], gid[64];
+    __shared__ int ex[256], lead[256], gid[256];
     const int i = threadIdx.x;
     const int e = i < S ? top[i] : -1;
     ex[i] = e;
     if (i < S) n[i] = 0;
     __syncthreads();
-    int first = i, m = 0, cnt = 0;
+    int m = 0, cnt = 0;
     if (i < S) {
         for (int j = 0; j < S; ++j)
             if (ex[j] == e) {
-                if (j < first) first = j;
                 if (j < i) ++m;
                 ++cnt;
             }
     }
-    lead[i] = i < S && first == i;
+    const int m_sub = m % kGroupMax;
+    const int chunk_base = m - m_sub;
+    int chunk_lead = i;
+    if (i < S && m_sub > 0) {
+        int seen = 0;
+        for (int j = 0; j < i; ++j) {
+            if (ex[j] == e) {
+                if (seen == chunk_base) {
+                    chunk_lead = j;
+                    break;
+                }
+                ++seen;
+            }
+        }
+    }
+    lead[i] = i < S && m_sub == 0;
     __syncthreads();
     if (lead[i]) {
         int gx = 0;
@@ -6005,9 +6019,12 @@ __global__ void group_route_kernel(const int* __restrict__ top, const float* __r
     }
     __syncthreads();
     if (i >= S) return;
-    const int g = gid[first];
-    tok[g * kGroupMax + m] = i / K, row[g * kGroupMax + m] = i;
-    if (first == i) blob[g] = tab[e], n[g] = cnt;
+    const int g = gid[chunk_lead];
+    tok[g * kGroupMax + m_sub] = i / K, row[g * kGroupMax + m_sub] = i;
+    if (m_sub == 0) {
+        const int rem = cnt - m;
+        blob[g] = tab[e], n[g] = rem < kGroupMax ? rem : kGroupMax;
+    }
     sg[i] = sg_t ? sg_t[e] : 1.0f, su[i] = su_t ? su_t[e] : 1.0f;
     wt[i] = w[i] * (sd_t ? sd_t[e] : 1.0f);
     inv[i] = i;
@@ -7802,10 +7819,22 @@ static void attn_block_impl(const uint16_t* q16, const float* r, int r_ld, const
                             float* scratch, float* out, const float* gate, int gate_ld, uint16_t* out16,
                             cudaStream_t s, const int* page_table = nullptr) {
     const int R = H / Hkv, NC = T * R;
-    if (H % Hkv || T < 1 || NC > 24 || n_split < 1 || (kv_cap > 0 && kv_cap < 16 + T)) {
+    if (H % Hkv || T < 1 || n_split < 1 || (kv_cap > 0 && kv_cap < 16 + T)) {
         std::fprintf(stderr, "ik2::k::attn_block: %d heads on %d, %d tokens, %d splits, a cache of %d\n", H, Hkv, T,
                      n_split, kv_cap);
         std::abort();
+    }
+    if (NC > 24) {
+        const int step = std::max(1, 24 / R);
+        for (int off = 0; off < T; off += step) {
+            const int sub = std::min(step, T - off);
+            attn_block_impl<KV>(q16 + (size_t) off * H * kFaD, r ? r + (size_t) off * r_ld : nullptr, r_ld, sink, kc,
+                                vc, kv_cap, H, Hkv, pos + off, sub, n_split, qk_scale, v_inv, proj, d_rel, extent,
+                                window, scratch, out + (size_t) off * H * kFaD,
+                                gate ? gate + (size_t) off * gate_ld : nullptr, gate_ld,
+                                out16 ? out16 + (size_t) off * H * kFaD : nullptr, s, page_table);
+        }
+        return;
     }
     if (NC <= 8)
         attn_block_launch<KV, 1>(q16, r, r_ld, sink, kc, vc, kv_cap, H, Hkv, pos, T, n_split, qk_scale, v_inv, proj,
@@ -7861,11 +7890,12 @@ void f16_limbs_rows(const float* x, int T, int C, uint16_t* out, cudaStream_t s)
 void group_route(const int* top, const float* w, int S, int K, const uint8_t* const* tab, const float* sg_t,
                  const float* su_t, const float* sd_t, const uint8_t** blob, int* n, int* tok, int* row, float* sg,
                  float* su, float* wt, int* inv, cudaStream_t s) {
-    if (S <= 0 || S > 64) {
-        std::fprintf(stderr, "ik2::k::group_route: %d slots (1 .. 64)\n", S);
+    if (S <= 0 || S > 256) {
+        std::fprintf(stderr, "ik2::k::group_route: %d slots (1 .. 256)\n", S);
         std::abort();
     }
-    group_route_kernel<<<1, 64, 0, s>>>(top, w, S, K, tab, sg_t, su_t, sd_t, blob, n, tok, row, sg, su, wt, inv);
+    const int thr = S <= 64 ? 64 : (S <= 128 ? 128 : 256);
+    group_route_kernel<<<1, thr, 0, s>>>(top, w, S, K, tab, sg_t, su_t, sd_t, blob, n, tok, row, sg, su, wt, inv);
     check("group_route");
 }
 void experts_block_gu(const uint8_t* const* blob, const int* n, const int* tok, const int* row, int G, int T,
