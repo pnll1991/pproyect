@@ -29,6 +29,7 @@
 
 Frente al commit base de partida (`2ae5a75`), tras **5 rondas iterativas de ingeniería CUDA y auditoría independiente de un Consejo de Revisión**:
 
+- **+57.1% en edición de código con Hybrid N-gram4 + DSpark (AIMD `T=8→16→32` en CUDA Graph):** de `281.2` a **`441.8 tok/s`** (`13` pasos híbridos, `87.0%` aceptación, `320/320` paridad `0-diff` exacta; `IK2_HYBRID_NGRAM=1`, `IK2_HYBRID_MAX_T=32`).
 - **+57.0% en Flash Attention FP8 a 131K:** de `44.4` a **`69.7 TFLOPS`** (`18.53 → 11.81 ms`), con **0 spills** en `82/82` kernels calientes.
 - **+78.8% en decodificación a 55K de contexto:** **`251.7 tok/s`** sostenidos (`264.1 tok/s` pico, `687` tokens JSON+needle válidos, `1.226 J/tok`).
 - **+18.9% a 130K de contexto (`92.0 tok/s`)** con bypass automático exacto (`spec == plain == --parallel 2`, SHA256 idéntico).
