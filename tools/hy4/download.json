@@ -3,7 +3,7 @@
  "name": "Hy4-Flash",
  "repo": "peasantsmith/Hy4-Flash-Maya-GGUF",
  "revision": "9d73294d20e1119d03d00ea81d1d352bfbe61ff4",
- "license": "Tencent Hy License (LICENSE.hy4-flash)",
+ "license": "Tencent Hy License (licenses/LICENSE.hy4-flash)",
  "_vision": "the vision tower's mmproj file (clip.projector_type hy_v4_flash; maya-hy4 runs it on the main GPU a picture at a time): one file for every Maya size (Q8_0), downloaded with the model unless --no-vision; Tencent's own Q4_K_M takes AngelSlim's (BF16), its \"vision\"",
  "vision": {
   "Maya-XS/mmproj-Hy4-Flash-Maya-XS.gguf": [784524096, "6884c0317a4e3e781eef4a535706e47ae1423742ffe8341adf6e50497a7338be"]

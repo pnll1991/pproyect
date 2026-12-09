@@ -156,7 +156,7 @@ All of these are optional; the details and every setting are in [SETTINGS.md](SE
 ## MiniMax-M3.1-Flash
 
 The setup also offers **[MiniMax-M3.1-Flash](https://huggingface.co/MiniMaxAI/MiniMax-M3.1-Flash)** (MiniMax; 428 B
-parameters, 23 B active per token, up to 1 M tokens; the [MiniMax Community License](../LICENSE.minimax-m31): free for
+parameters, 23 B active per token, up to 1 M tokens; the [MiniMax Community License](../licenses/LICENSE.minimax-m31): free for
 non-commercial use, commercial use has conditions) on an engine of its own (`maya-mm3`, contributed by
 [@needmorevram](https://github.com/needmorevram), #477): `./setup.sh --model MiniMax-M3.1-Flash`.
 
@@ -187,7 +187,7 @@ Its engine settings: [SETTINGS.md](SETTINGS.md#minimax-m31-flash).
 
 The setup also offers **[Hy4-Flash](https://huggingface.co/tencent/Hy4-flash)** (Tencent's Hy4-flash; 220 B
 parameters: a 155.5 B language backbone with 512 experts a layer, 63.5 B of n-gram "Engram" tables, a vision encoder
-and a drafter; the [Tencent Hy License](../LICENSE.hy4-flash): based on Apache-2.0, with extra commercial terms for large
+and a drafter; the [Tencent Hy License](../licenses/LICENSE.hy4-flash): based on Apache-2.0, with extra commercial terms for large
 model-as-a-service providers) on an engine of its own (`maya-hy4`; base NVIDIA engine contributed by
 [@needmorevram](https://github.com/needmorevram), #1040): `./maya.sh --setup` and pick "Hy4-Flash", or
 `./maya.sh --setup --model hy4-flash-maya-xs` (also `--hy4-quant maya-xs`; Windows: `START-MAYA.bat`).

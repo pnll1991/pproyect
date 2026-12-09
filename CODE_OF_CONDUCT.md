@@ -1,6 +1,6 @@
 # Code of Conduct
 
-Project Maya is a place to work on running large models on your own hardware. Everyone is welcome to take part.
+`pproyect` is a place to work on running large models on your own hardware. Everyone is welcome to take part.
 
 ## What we expect
 
@@ -23,4 +23,4 @@ Maintainers may edit or remove comments, close or lock threads, and block accoun
 ## Reporting
 
 If something here worries you, report it privately through GitHub: use "Report content" on the comment, or contact the
-maintainer through the profile at https://github.com/mw00. Reports are handled privately.
+maintainer through the profile at https://github.com/pnll1991. Reports are handled privately.

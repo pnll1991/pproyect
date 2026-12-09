@@ -4,7 +4,7 @@
  "repo": "unsloth/Qwen3.8-Flash-Next-GGUF",
  "revision": "d96201194f103c906994f283f504209dc8d2a10c",
  "folder": "UD-IQ2_XS",
- "license": "Qwen Community License 1.0 (LICENSE.qwen-community-1.0)",
+ "license": "Qwen Community License 1.0 (licenses/LICENSE.qwen-community-1.0)",
  "about": "IQ2_S / IQ2_XXS experts (gate/up) and IQ4_NL / Q2_0 (down), 180B parameters, 10 of 512 experts a token",
  "memory_gb": 47,
  "files": {

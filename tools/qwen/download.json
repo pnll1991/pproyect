@@ -3,7 +3,7 @@
  "name": "CYBER-FROST-3.8-PS",
  "repo": "peasantsmith/CYBER-FROST-3.8-PS-GUFF",
  "revision": "32867bb9e228afac427c136dd657b34b7c3f0e86",
- "license": "Qwen Community License 1.0 (LICENSE.qwen-community-1.0)",
+ "license": "Qwen Community License 1.0 (licenses/LICENSE.qwen-community-1.0)",
  "about": "Q5_K experts (gate/up) and IQ4_NL (down), 180B parameters, 10 of 512 experts a token",
  "memory_gb": 84,
  "files": {

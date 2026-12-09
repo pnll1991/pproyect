@@ -346,4 +346,4 @@ python -m unittest serve.test_qwen4_fast_server -v   # budget + CJK guard, no GP
 - **[Inkling 2 Mini](https://huggingface.co/thinkingmachines/Inkling-2-Mini)** model and drafter by Thinking Machines; GGUF quantizations by **[Unsloth](https://huggingface.co/unsloth/Inkling-2-Mini-GGUF)**.
 - Second Qwen4 engine: **[chenwainuo/qwen4_fast](https://github.com/chenwainuo/qwen4_fast)** (vendored snapshot in `third_party/qwen4_fast/`, with the local `T=256` patch), by chenwainuo and contributors; GSQ-RCO pack by alesha-pro.
 
-The code is released under the **MIT** license ([LICENSE](LICENSE)), except for the `third_party/qwen4_fast/` snapshot under **Apache 2.0** (see its `LICENSE`). Model weights are under the **Apache 2.0** license.
+The code is released under the **MIT** license ([LICENSE](LICENSE)), except for the `third_party/qwen4_fast/` snapshot under **Apache 2.0** (see its `LICENSE`). Per-model-family license texts (DeepSeek MIT, MiniMax Community, Tencent Hy, Qwen Community) live in [`licenses/`](licenses/). Model weights are under the **Apache 2.0** license.

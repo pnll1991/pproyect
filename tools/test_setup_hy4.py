@@ -94,7 +94,7 @@ class Manifest(unittest.TestCase):
         self.assertEqual(MANIFEST["name"], "Hy4-Flash")
         self.assertEqual(MANIFEST["repo"], "peasantsmith/Hy4-Flash-Maya-GGUF")
         self.assertIn("LICENSE.hy4-flash", MANIFEST["license"])
-        self.assertTrue((ROOT / "LICENSE.hy4-flash").is_file())
+        self.assertTrue((ROOT / "licenses" / "LICENSE.hy4-flash").is_file())
         self.assertEqual(sorted(MANIFEST["quants"]), sorted(maya.HY4_QUANTS.values()))   # (every size has its entry)
         files = dict(XS["files"], **XS["layouts"]["8gb"]["files"], **MANIFEST["ngram"])
         self.assertEqual(len(files), 3)

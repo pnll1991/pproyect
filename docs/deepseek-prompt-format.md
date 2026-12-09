@@ -4,7 +4,7 @@ The server uses DeepSeek's MIT-licensed `encoding/encoding.py` at revision
 `1bae0e1088993b9b82de08f59de5be5a34e42170` of
 [deepseek-ai/DeepSeek-V4.1-Flash-1017](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017/tree/1bae0e1088993b9b82de08f59de5be5a34e42170/encoding).
 The source is vendored as `serve/ds41_encoding.py`, without functional changes;
-its copyright and permission notice are in `LICENSE.deepseek-v41`. Other model families keep their Jinja renderer.
+its copyright and permission notice are in `licenses/LICENSE.deepseek-v41`. Other model families keep their Jinja renderer.
 
 The DeepSeek adapter preserves later system/developer messages, reminders, tasks,
 message-local tool declarations, tool call/result IDs and text-block boundaries.
