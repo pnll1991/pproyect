@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="assets/maya-logo.png" alt="Project Maya logo" width="120" />
+
 # `pproyect`
 
 ### High-performance CUDA inference engine for **Inkling 2 Mini (26B Looped MoE)** and **Qwen4-35B-A3B** on a single 24 GB RTX 3090
@@ -7,11 +9,13 @@
 Two engines, one 24 GB GPU (`sm_86`): `maya-ik2` tuned to the metal for Inkling 2 Mini with exact `0.0 KL` parity, and vendored `qwen4_fast_iq` for Qwen4-35B-A3B at 512K–1M context. Speculative, *lossless* where it matters, and measured on real hardware.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![tests](https://github.com/pnll1991/pproyect/actions/workflows/tests.yml/badge.svg)](https://github.com/pnll1991/pproyect/actions/workflows/tests.yml)
 [![CUDA](https://img.shields.io/badge/CUDA-sm__80%2B%20%7C%20RTX%203090%20tuned-76B900.svg)](#quick-start)
-[![GPU](https://img.shields.io/badge/GPU-RTX%203090%2024GB%20sm__86-76B900.svg)](#measured-performance-before-vs-after-rtx-3090)
+[![GPU](https://img.shields.io/badge/GPU-RTX%203090%2024GB%20sm__86-76B900.svg)](#measured-performance-before-vs-after-rtx-3090)<br>
 [![Context](https://img.shields.io/badge/Context-131K%20--%201M-informational.svg)](#measured-performance-before-vs-after-rtx-3090)
 [![Parity](https://img.shields.io/badge/KL%20Parity-0.0%20%2F%200.0%20%2F%200.0-brightgreen.svg)](#parity-determinism-and-test-verification)
 [![Register Spills](https://img.shields.io/badge/Hot%20Kernels-82%2F82%20%7C%200%20spills-brightgreen.svg)](#kernel-and-register-audit)
+[![Platform](https://img.shields.io/badge/Platform-Linux%20%C2%B7%20Windows-informational.svg)](#quick-start)
 
 **Optimized fork of [Project Maya](https://github.com/mw00/project-maya) / [pnll1991/maya-inkling-mini](https://github.com/pnll1991/maya-inkling-mini) (`maya-ik2`)**, focused on **speed**, **exact numerical parity (0.0 KL / 512/512 greedy)** and **power/VRAM efficiency** on Ampere GPUs (`sm_86`, RTX 3090 24 GB) without leaving the native C++/CUDA engine.
 
@@ -24,6 +28,45 @@ Two engines, one 24 GB GPU (`sm_86`): `maya-ik2` tuned to the metal for Inkling 
 [Second Engine: Qwen4](#second-engine-qwen4-35b-a3b-qwen4_fast_iq)
 
 </div>
+
+## At a glance
+
+|  | 🧠&nbsp;&nbsp;Inkling 2 Mini — `maya-ik2` | ⚡&nbsp;&nbsp;Qwen4-35B-A3B — `qwen4_fast_iq` |
+|---|---|---|
+| **Model** | 26B looped MoE + official DSpark drafter | 35B-A3B MoE + DFlash2 drafter |
+| **Headline speed** | **441.8 tok/s** code editing (hybrid speculative) | **654 tok/s** short edit · **168 tok/s** @ 256K |
+| **Context** | 131K FP8 KV with long-context tiers | 512K INT8 · 1M INT4 |
+| **Parity** | KL `0.0 / 0.0 / 0.0`, `512/512` greedy | `0`-diff speculative vs plain |
+| **Serving** | OpenAI + Anthropic `/v1`, Pi-ready | OpenAI-compatible agent wrapper (thinking budget + CJK guard) |
+| **Deep dive** | [Performance](#measured-performance-before-vs-after-rtx-3090) · [What changes](#what-changes-in-pproyect) | [Second engine](#second-engine-qwen4-35b-a3b-qwen4_fast_iq) |
+
+<div align="center">
+
+| Code editing | FP8 Flash @ 131K | Idle power (P8) | Cold start | Free VRAM | Register spills |
+|:---:|:---:|:---:|:---:|:---:|:---:|
+| **441.8 tok/s** | **69.7 TFLOPS** | **28.65 W** | **2.50 s** | **2,252 MiB** | **0 / 82 kernels** |
+
+<sub>Measured on one RTX 3090 (24 GB, `sm_86`) against base commit `2ae5a75` — full tables below.</sub>
+
+</div>
+
+<details>
+<summary>📑&nbsp;&nbsp;<strong>Contents</strong></summary>
+
+- [Executive summary](#executive-summary)
+- [Measured performance: Before vs After](#measured-performance-before-vs-after-rtx-3090)
+- [Architecture](#architecture)
+- [Repository map](#repository-map)
+- [What changes in `pproyect`](#what-changes-in-pproyect)
+- [Parity, determinism and test verification](#parity-determinism-and-test-verification)
+- [Quick start](#quick-start)
+- [`systemd` service and Pi connection](#systemd-service-and-pi-connection)
+- [Second engine: Qwen4-35B-A3B](#second-engine-qwen4-35b-a3b-qwen4_fast_iq)
+- [Key environment variables](#key-environment-variables-ik2_)
+- [Known limitations](#known-limitations)
+- [Origin, credits and license](#origin-credits-and-license)
+
+</details>
 
 ---
 
@@ -103,6 +146,20 @@ flowchart TD
     DR --> DRK["fold_w_q8 INT8 (-51.2 MiB) + q8_tile + draft_mv_bf16_bf16 + RoPE FP64"]
     DRK --> FB["fast_block (CUDA Graph verify B tokens)"]
     FB --> FBK["mv_q8p_block<4,2,T> (REG:64, 0.0 ULP) + rms_multi(T) + attn_block_mma"]
+```
+
+## Repository map
+
+```
+pproyect/
+├── src/ik2/                 Inkling CUDA kernels, DSpark drafter, speculative controller
+├── serve/                   OpenAI/Anthropic server, telemetry, loop guards, Qwen4 wrapper
+├── third_party/qwen4_fast/  Qwen4 engine snapshot (csrc/, tools/, profiles/, benchmarks/)
+├── include/                 shared engine headers (incl. the HIP compat layer)
+├── tools/                   tokenizers, packers, calibration and benchmark harnesses
+├── docs/                    MODELS, SETTINGS, agent bench — and the Qwen4/Strata notes
+├── tests/                   engine contract tests
+└── build/                   generated by CMake — the maya-ik2 binary lands here
 ```
 
 ---
@@ -274,6 +331,14 @@ In **`Pi`** (`~/.pi/agent/models.json`), point your local provider at `http://12
 
 Besides Inkling, the repo ships a second engine for **Qwen4-35B-A3B** on the same 24 GB 3090: a vendored snapshot of [`chenwainuo/qwen4_fast`](https://github.com/chenwainuo/qwen4_fast) (Apache 2.0) in [`third_party/qwen4_fast/`](third_party/qwen4_fast/README.md), with a local patch adding `T=256` verification graphs in `csrc/engine_iq.cu`. It is served by [`serve/qwen4_fast_server.py`](serve/qwen4_fast_server.py), an OpenAI-compatible wrapper built for agents (Pi/T3) that handles the Qwen4 template, XML tool calls and loop guards.
 
+```mermaid
+flowchart LR
+    Agent["Agent (Pi / T3 Code)"] --> Wrap["serve/qwen4_fast_server.py<br/>template · tool-calls · loop guard<br/>think budget · CJK guard"]
+    Wrap -->|"REQ ids"| Engine["qwen4_fast_iq<br/>IQ3_XXS + PLE + DFlash2"]
+    Engine -->|"verify (0-diff)"| Wrap
+    Wrap --> Agent
+```
+
 | Profile | Command (summary) | Context / KV | Measured on 1× RTX 3090 |
 |---|---|---|---|
 | Daily driver (service) | `--max-seq 524544 --kv int8` | 512K / INT8 | ~22 GiB VRAM, 100% of experts resident |
@@ -347,3 +412,11 @@ python -m unittest serve.test_qwen4_fast_server -v   # budget + CJK guard, no GP
 - Second Qwen4 engine: **[chenwainuo/qwen4_fast](https://github.com/chenwainuo/qwen4_fast)** (vendored snapshot in `third_party/qwen4_fast/`, with the local `T=256` patch), by chenwainuo and contributors; GSQ-RCO pack by alesha-pro.
 
 The code is released under the **MIT** license ([LICENSE](LICENSE)), except for the `third_party/qwen4_fast/` snapshot under **Apache 2.0** (see its `LICENSE`). Per-model-family license texts (DeepSeek MIT, MiniMax Community, Tencent Hy, Qwen Community) live in [`licenses/`](licenses/). Model weights are under the **Apache 2.0** license.
+
+---
+
+<div align="center">
+
+<sub>Built and tuned on a single RTX 3090 · if `pproyect` helps your own hardware sing, a ⭐ on GitHub is appreciated · <a href="#pproyect">back to top ↑</a></sub>
+
+</div>
