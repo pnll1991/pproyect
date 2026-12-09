@@ -2,11 +2,14 @@
 
 # `pproyecto inkling mini`
 
-### Motor de inferencia CUDA de alto rendimiento para **Inkling 2 Mini (26B Looped MoE)** en una sola GPU de 24 GB
+### Motor de inferencia CUDA de alto rendimiento para **Inkling 2 Mini (26B Looped MoE)** y **Qwen4-35B-A3B** en una sola RTX 3090 de 24 GB
+
+Dos motores, una sola GPU de 24 GB (`sm_86`): `maya-ik2` destripado para Inkling 2 Mini con paridad exacta `0.0 KL`, y `qwen4_fast_iq` vendorizado para Qwen4-35B-A3B a 512K–1M de contexto. Especulativo, *lossless* donde importa, y medido en hardware real.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![CUDA](https://img.shields.io/badge/CUDA-sm__80%2B%20%7C%20RTX%203090%20tuned-76B900.svg)](#inicio-rápido)
-[![Context](https://img.shields.io/badge/Context-131K%20--%20344K-informational.svg)](#rendimiento-medido-antes-vs-después-rtx-3090)
+[![GPU](https://img.shields.io/badge/GPU-RTX%203090%2024GB%20sm__86-76B900.svg)](#rendimiento-medido-antes-vs-después-rtx-3090)
+[![Context](https://img.shields.io/badge/Context-131K%20--%201M-informational.svg)](#rendimiento-medido-antes-vs-después-rtx-3090)
 [![Parity](https://img.shields.io/badge/KL%20Parity-0.0%20%2F%200.0%20%2F%200.0-brightgreen.svg)](#verificación-de-paridad-determinismo-y-pruebas)
 [![Register Spills](https://img.shields.io/badge/Hot%20Kernels-82%2F82%20%7C%200%20spills-brightgreen.svg)](#auditoría-de-kernels-y-registros)
 
@@ -17,7 +20,8 @@
 [Optimizaciones](#-qué-cambia-en-pproyect) ·
 [Paridad y Pruebas](#-verificación-de-paridad-determinismo-y-pruebas) ·
 [Inicio Rápido](#-inicio-rápido) ·
-[Servicio y Pi](#-servicio-systemd-y-conexión-con-pi)
+[Servicio y Pi](#-servicio-systemd-y-conexión-con-pi) ·
+[Segundo motor Qwen4](#segundo-motor-qwen4-35b-a3b-qwen4_fast_iq)
 
 </div>
 
@@ -266,6 +270,45 @@ En **`Pi`** (`~/.pi/agent/models.json`), apunta tu proveedor local a `http://127
 
 ---
 
+## Segundo motor: Qwen4-35B-A3B (`qwen4_fast_iq`)
+
+Además de Inkling, el repo trae un segundo motor para **Qwen4-35B-A3B** en la misma 3090 de 24 GB: snapshot vendorizado de [`chenwainuo/qwen4_fast`](https://github.com/chenwainuo/qwen4_fast) (Apache 2.0) en [`third_party/qwen4_fast/`](third_party/qwen4_fast/README.md), con un parche local que suma grafos de verificación `T=256` en `csrc/engine_iq.cu`. Lo sirve [`serve/qwen4_fast_server.py`](serve/qwen4_fast_server.py), un wrapper OpenAI-compatible pensado para agentes (Pi/T3) que maneja el template de Qwen4, tool-calls XML y guardas de loop.
+
+| Perfil | Comando (resumen) | Contexto / KV | Medido en 1× RTX 3090 |
+|---|---|---|---|
+| Diario (servicio) | `--max-seq 524544 --kv int8` | 512K / INT8 | ~22 GiB VRAM, 100% de expertos residentes |
+| Default del wrapper | `--max-seq 131072 --kv int8` | 128K / INT8 | Prefill ~5.337 tok/s (`pp8192`) |
+| Banco de contexto | `--max-seq 1048576 --kv int4` | 1M / INT4 | 119 tok/s speculativo a 1M, 135 a 512K, 168 a 256K |
+
+Decode corto con DFlash2 (thinking ON): prosa **290 tok/s**, código **337 tok/s**, edición corta **654 tok/s** (híbrido 4-gram + DFlash2), todo `0`-diff vs. sin especulación. Logs crudos en [`third_party/qwen4_fast/benchmarks/rtx3090/`](third_party/qwen4_fast/benchmarks/).
+
+```bash
+# Compilar el motor (multi-arch sm_86 + sm_89 + sm_120); el binario no se versiona
+nvcc -O3 -std=c++17 --use_fast_math \
+  -gencode arch=compute_86,code=sm_86 \
+  -gencode arch=compute_89,code=sm_89 \
+  -gencode arch=compute_120,code=sm_120 \
+  third_party/qwen4_fast/csrc/engine_iq.cu -lcublas \
+  -o third_party/qwen4_fast/qwen4_fast_iq
+
+# Servir en http://127.0.0.1:18000 (los defaults de rutas apuntan a packs locales; sobreescribilas con flags)
+python serve/qwen4_fast_server.py --max-seq 524544 --kv int8 --reasoning-budget-tokens 8192
+```
+
+Los pesos son el pack **GSQ-RCO IQ3_XXS** empaquetado a `.q4iq` + tabla PLE IQ4_NL + DFlash2 Q4 (descarga y empaquetado en el README de `qwen4_fast`, §4.5). Como todo el repo, necesita **un solo motor residente por vez** en 24 GB: no corras `maya-ik2` y `qwen4_fast_iq` a la vez (reglas de memoria en [`AGENTS.md`](AGENTS.md)).
+
+Mejoras del wrapper portadas del setup de producción de Strata (ver [`docs/QWEN4-STRATA-NOTES.md`](docs/QWEN4-STRATA-NOTES.md)):
+
+- **Budget de `<think>`**: `reasoning_budget_tokens` (y alias `thinking_token_budget`/`thinking_budget`), default de servidor 8192. Al llenarlo cierra el pensamiento limpiamente y sigue respondiendo, sin monólogos de 30K+ tokens. Inválido → `400`.
+- **Guarda anti-fuga CJK**: si una respuesta en español se cuela con caracteres chinos/japoneses/coreanos que la conversación no tenía, reintenta una vez con steering. Opt-out por pedido con `logit_bias` propio o `"allow_cjk": true`.
+- **`presence_penalty` honesto**: el motor es greedy (`argmax`), así que el penalty efectivo es siempre `0.0` — el wrapper lo loguea en vez de fingir aplicarlo (el default 1.5 de la model card es la causa raíz de la fuga CJK en Strata).
+
+```bash
+python -m unittest serve.test_qwen4_fast_server -v   # budget + guarda CJK, sin GPU
+```
+
+---
+
 ## Variables de entorno clave (`IK2_*`)
 
 | Variable | Valor recomendado (`pproyect.json`) | Descripción |
@@ -289,6 +332,7 @@ En **`Pi`** (`~/.pi/agent/models.json`), apunta tu proveedor local a `http://127
 - `IK2_SLOT_KEEP` aplica al modo `--parallel 1`.
 - Soporta pesos `Maya-L-NVFP4` y `UD-Q4_K_XL` (no `UD-Q8_K_XL` con capas finales en BF16).
 - El throughput de decodificación baja con la profundidad de contexto porque 8 de las 48 visitas atienden sobre todo el prefijo global.
+- El path Qwen4 (`qwen4_fast_iq --mode serve`) es *stateless*: cada pedido re-prefilla el historial completo (sin caché/aparcado de conversaciones como Strata). En sesiones de agente de 150K–300K tokens cada turno paga ese re-prefill; ver el análisis y el camino alternativo en [`docs/QWEN4-STRATA-NOTES.md`](docs/QWEN4-STRATA-NOTES.md).
 
 ---
 
@@ -299,5 +343,6 @@ En **`Pi`** (`~/.pi/agent/models.json`), apunta tu proveedor local a `http://127
 - **[Strata](https://github.com/Niko1221/Strata)** por [@Niko1221](https://github.com/Niko1221).
 - **[pnll1991/maya-inkling-mini](https://github.com/pnll1991/maya-inkling-mini)** (rama `ik2-prefill-nvfp4`, commit base `2ae5a75`) y colaboradores comunitarios de `maya-inkling-mini` (`@cobra91`, `@PrasoonPratham`, `@ImagineNotChetng`, `@joeldeteves`, `@DeseretSaint`, `@mkultraware`).
 - Modelo y drafter **[Inkling 2 Mini](https://huggingface.co/thinkingmachines/Inkling-2-Mini)** por Thinking Machines; cuantizaciones GGUF por **[Unsloth](https://huggingface.co/unsloth/Inkling-2-Mini-GGUF)**.
+- Segundo motor Qwen4: **[chenwainuo/qwen4_fast](https://github.com/chenwainuo/qwen4_fast)** (snapshot vendorizado en `third_party/qwen4_fast/`, con parche local `T=256`), por chenwainuo y colaboradores; pack GSQ-RCO por alesha-pro.
 
-El código se distribuye bajo licencia **MIT** ([LICENSE](LICENSE)). Los pesos del modelo están bajo licencia **Apache 2.0**.
+El código se distribuye bajo licencia **MIT** ([LICENSE](LICENSE)), salvo el snapshot de `third_party/qwen4_fast/` bajo **Apache 2.0** (ver su `LICENSE`). Los pesos de los modelos están bajo licencia **Apache 2.0**.
