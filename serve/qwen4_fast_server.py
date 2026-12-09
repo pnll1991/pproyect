@@ -372,7 +372,11 @@ class Qwen4Engine:
         self.tok = AutoTokenizer.from_pretrained(tokenizer_dir)
         self.lock = threading.Lock()
         env = os.environ.copy()
-        env["LD_LIBRARY_PATH"] = "/opt/cuda/lib64:" + env.get("LD_LIBRARY_PATH", "")
+        # Prefer the toolkit the binary was built against when present; harmless elsewhere.
+        for cuda_lib in (os.environ.get("CUDA_HOME") and os.path.join(os.environ["CUDA_HOME"], "lib64"), "/opt/cuda/lib64"):
+            if cuda_lib and os.path.isdir(cuda_lib):
+                env["LD_LIBRARY_PATH"] = cuda_lib + ":" + env.get("LD_LIBRARY_PATH", "")
+                break
         cmd = [
             bin_path,
             "--model", model,
@@ -688,11 +692,15 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=18000)
-    ap.add_argument("--bin", default="third_party/qwen4_fast/qwen4_fast_iq")
-    ap.add_argument("--model", default="/home/paolozky/bench-inkling/models/qwen4_iq/qwen4_iq.q4iq")
-    ap.add_argument("--ple", default="/home/paolozky/bench-inkling/models/qwen4_iq/ngram/Qwen4-35B-A3B-ngram-IQ4_NL.gguf")
-    ap.add_argument("--dflash", default="/home/paolozky/bench-inkling/models/qwen4_iq/dflash2_q4.q4iq")
-    ap.add_argument("--tokenizer", default="/home/paolozky/bench-inkling/models/qwen4_iq/q4tok/tokenizer-compat")
+    ap.add_argument("--bin", default=os.environ.get("QWEN4_BIN", "third_party/qwen4_fast/qwen4_fast_iq"))
+    # Packed weights default to ./models/qwen4_iq (see third_party/qwen4_fast/README.md §4.5 for
+    # download+packing); override with flags or QWEN4_MODELS_DIR / QWEN4_MODEL / QWEN4_PLE /
+    # QWEN4_DFLASH / QWEN4_TOKENIZER to keep packs anywhere else.
+    _models = os.environ.get("QWEN4_MODELS_DIR", "models/qwen4_iq")
+    ap.add_argument("--model", default=os.environ.get("QWEN4_MODEL", f"{_models}/qwen4_iq.q4iq"))
+    ap.add_argument("--ple", default=os.environ.get("QWEN4_PLE", f"{_models}/ngram/Qwen4-35B-A3B-ngram-IQ4_NL.gguf"))
+    ap.add_argument("--dflash", default=os.environ.get("QWEN4_DFLASH", f"{_models}/dflash2_q4.q4iq"))
+    ap.add_argument("--tokenizer", default=os.environ.get("QWEN4_TOKENIZER", f"{_models}/q4tok/tokenizer-compat"))
     ap.add_argument("--max-seq", type=int, default=131072)
     ap.add_argument("--kv", default="int8")
     ap.add_argument("--reasoning-budget-tokens", type=int, default=DEFAULT_REASONING_BUDGET,

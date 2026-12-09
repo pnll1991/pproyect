@@ -52,8 +52,8 @@ su `draft_vocab_latin`, aunque hoy el wrapper no lo pasa y rige el vocab complet
 el journal muestra `profile=round-robin` sin costo a 100% en VRAM), paridad 0-diff.
 El `loop_guard` de duplicados en `serve/qwen4_fast_server.py` ya existía.
 
-El bug del `presence_penalty=1.5` también está confirmado en el clon local
-`~/ctf-strata/terminal/serve/qwen4_dialect.py:24` (`SAMPLING_NON_THINKING`): es el default
+El bug del `presence_penalty=1.5` también está confirmado en el fork público de Strata
+(`alesha-pro/Strata`, `terminal/serve/qwen4_dialect.py:24`, `SAMPLING_NON_THINKING`): es el default
 de Strata para Qwen4 sin thinking. **En `pproyect` ese bug no aplica tal cual**:
 `qwen4_fast_iq` es greedy puro (`argmax` en el `lm_head`), el wrapper ignora
 `presence_penalty`/temperature/top_p y el **penalty efectivo ya es 0.0**.
@@ -64,7 +64,7 @@ de Strata para Qwen4 sin thinking. **En `pproyect` ese bug no aplica tal cual**:
    *stateless*: cada `REQ <max_new> <ids…>` re-prefilla el historial completo.
    A 150K–300K tokens por turno de agente eso es re-leer ~35–70 s a 4,3k tok/s de prefill,
    exactamente el dolor que Sharker eliminó con el *parking* de Strata
-   (`conversation_cache.hpp`, `--conversation-cache-min-tokens` en `~/ctf-strata`).
+   (`conversation_cache.hpp`, `--conversation-cache-min-tokens` en ese fork de Strata).
    El `serve/` de Maya sí tiene keep de conversaciones para GLM/DS/MiniMax, pero no para este path.
 2. **Sin budget de `<think>`.** El razonamiento puede consumir todo `max_tokens` y dejar el
    `<think>` abierto (hoy cae en `finish_reason=length` con contenido vacío).
@@ -97,7 +97,7 @@ Sin tocar el binario C++ ni necesitar segunda GPU:
   pedido con `logit_bias` propio o `"allow_cjk": true`. Si persiste, se devuelve tal cual
   y queda logueado. Es un paliativo honesto, **no** el ban en el sampler de Sharker (~2%):
   acá el costo es un reintento solo en pedidos afectados, y la tasa real de fuga en greedy
-  es baja: 0 caracteres CJK en los logs de `bench-inkling/*.log` (benchmarks en inglés) y
+  es baja: 0 caracteres CJK en los logs locales de benchmarks (en inglés) y
   **0/4 respuestas** en prompts españoles sin thinking contra el motor real (9-dic-2026,
   servicio `qwen4-fast` arriba, verificado por HTTP; muestra chica, no tráfico de agentes).
 - **`presence_penalty` explícito**: si un cliente lo manda, el wrapper loguea que se ignora
@@ -124,7 +124,7 @@ budget inválido → 400 sin generar; `presence_penalty=1.5` → logueado como i
 2. **Sesiones largas sin re-prefill**: dos caminos —
    (a) snapshot/restore de KV+GDN en `qwen4_fast_iq` (el motor ya guarda buffers de rollback
    para especulación; un *parking* de sesión padre estilo Sharker es trabajo C++ serio), o
-   (b) evaluar **Strata** (`~/ctf-strata`, fork `alesha-pro` ya clonado) como motor Qwen4 en
+   (b) evaluar **Strata** (fork `alesha-pro/Strata`, público) como motor Qwen4 en
    esta misma 1×3090: IQ3_XXS/IQ4_XS (no Q8), KV int8 256K–512K, caché de conversaciones con
    `--conversation-cache-min-tokens 4096`, `--mtp-draft-vocab` latin, y en su
    `terminal/serve`: `reasoning_budget_tokens` + `reasoning_loop_recovery: recover` nativos,

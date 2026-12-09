@@ -26,7 +26,7 @@ QUESTION = ("Above is a long archive of documents. At its very beginning there i
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--pack", required=True)
-    ap.add_argument("--tok", default="/mnt/nvme/maya/glm53-fp8/tokenizer.json")
+    ap.add_argument("--tok", default=str(pathlib.Path(__file__).resolve().parents[2] / "models/glm53-fp8/tokenizer.json"))
     ap.add_argument("--exe", default=str(pathlib.Path(__file__).resolve().parents[2] / "build" / "maya"))
     ap.add_argument("--sizes", default="8000,16000,30000", help="prompt sizes in tokens")
     ap.add_argument("--max-context", type=int, default=32768)

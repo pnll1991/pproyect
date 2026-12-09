@@ -274,5 +274,5 @@ def pack_dflash2(dflash_dir: str, out_path: str):
 
 if __name__ == "__main__":
     torch.set_num_threads(4)
-    pack_dflash2("/root/models/dflash2", "/root/models/dflash2.q4b")
-    pack_target("/root/models/qwen4_nvfp4", "/root/models/qwen4_gpu.q4b")
+    pack_dflash2("models/dflash2", "models/dflash2.q4b")
+    pack_target("models/qwen4_nvfp4", "models/qwen4_gpu.q4b")

@@ -6,7 +6,7 @@ tokens, follows docs/QUANT-PLAN.md: chat, multilingual chat, reasoning traces, w
 first), other code, tool calls, plus any model-written conversations in --extra (jsonl of {"messages": [...]}).
 The evaluation set takes disjoint samples of each source, plus wikitext-2 as plain text.
 
-    python prep_calib.py --tok <fp8 dir> --data /mnt/nvme/maya/calib --out DIR [--n-calib 128] [--n-eval 24] [--len 2048]
+    python prep_calib.py --tok <fp8 dir> --data <calib-data-dir> --out DIR [--n-calib 128] [--n-eval 24] [--len 2048]
 """
 from __future__ import annotations
 

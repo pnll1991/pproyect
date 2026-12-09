@@ -1,13 +1,17 @@
 #!/bin/bash
 # Uranus: Maya-S v1 end to end once the calibration pass is done - quantize (error-feedback gate/up on the GPU),
 # pack for the engine, then eval_v1.sh (KL against the FP8 reference, the loop test).
-#   setsid nohup bash run_v1.sh > /mnt/nvme/maya/quant/run_v1.log 2>&1 &
+#   setsid nohup bash run_v1.sh > quant/run_v1.log 2>&1 &
 set -u
-Q=/mnt/nvme/maya/quant
-SRC=/mnt/nvme/maya/src
-PY=$HOME/.venvs/gguf-convert/bin/python
+# Workspace layout (override any of these): MAYA_WS = repo root (default: derived from this script),
+# Q = quant work dir (default $MAYA_WS/quant), PY = python with torch/numpy (default $MAYA_WS/.venv/bin/python),
+# FP8_DIR = official FP8 checkpoint dir (default $MAYA_WS/models/glm53-fp8), REF = reference GGUF.
+MAYA_WS="${MAYA_WS:-$(cd "$(dirname "$0")/../.." && pwd)}"
+Q="${Q:-$MAYA_WS/quant}"
+SRC="$MAYA_WS"
+PY="${PY:-$MAYA_WS/.venv/bin/python}"
 OUT=$Q/maya-s-v1
-REF=/mnt/nvme/maya/models/glm53-iq1s/GLM-5.3-Flash-UD-IQ1_S-00001-of-00003.gguf   # names and metadata only
+REF="${REF:-$MAYA_WS/models/glm53-iq1s/GLM-5.3-Flash-UD-IQ1_S-00001-of-00003.gguf}"   # names and metadata only
 cd $SRC/tools/maya_quant
 echo "$(date +%T) waiting for the calibration pass"
 while pgrep -f "calib_drive.py run" > /dev/null; do sleep 60; done
@@ -15,7 +19,7 @@ while pgrep -f "calib_drive.py run" > /dev/null; do sleep 60; done
 if [ ! -f $OUT/quantized.ok ]; then
   echo "$(date +%T) calibration done; quantizing"
   mkdir -p $OUT
-  PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True $PY -u quantize.py --fp8 /mnt/nvme/maya/glm53-fp8 --stats $Q/stats \
+  PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True $PY -u quantize.py --fp8 "${FP8_DIR:-$MAYA_WS/models/glm53-fp8}" --stats $Q/stats \
       --ref $REF --recipe recipes/maya-s-v1.json --out $OUT/GLM-5.3-Flash-Maya-S-IQ2_XXS.gguf --gptq \
       --name "GLM-5.3-Flash Maya-S" --quantized-by peasantsmith || { echo "$(date +%T) quantize failed"; exit 1; }
   touch $OUT/quantized.ok
@@ -27,7 +31,7 @@ if [ ! -f $OUT/pack/index.txt ]; then
   MAYA_GGUF_PY=$SRC/build/_deps/strata_llamacpp-src/gguf-py $PY tools/iq_pack.py --gguf $G1 --out $OUT/pack --compat-bf16 \
       || { echo "$(date +%T) pack failed"; exit 1; }
   for f in expert_prior.txt expert_counts.txt; do   # this machine's routing profile (any quant of the model)
-    cp /mnt/nvme/maya/models/glm53-iq1s/pack/$f $OUT/pack/ 2>/dev/null
+    cp "$MAYA_WS/models/glm53-iq1s/pack/$f" $OUT/pack/ 2>/dev/null
   done
 fi
 du -sh $OUT

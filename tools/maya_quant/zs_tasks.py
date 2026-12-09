@@ -4,7 +4,7 @@ answer the choice with the highest summed log-likelihood (acc) or the highest pe
 The same fixed subset of every task goes to the FP8 model (zs_fp8.py) and to a quant (the engine's LOGP), so the
 comparison is paired.
 
-    python zs_tasks.py --data /mnt/nvme/maya/evaldata --tok tokenizer.json --out zs.jsonl [--n 400] [--seed 1234]
+    python zs_tasks.py --data <evaldata-dir> --tok tokenizer.json --out zs.jsonl [--n 400] [--seed 1234]
     python zs_tasks.py --score zs.jsonl --logp results.jsonl            # accuracy from the scored requests
 """
 from __future__ import annotations

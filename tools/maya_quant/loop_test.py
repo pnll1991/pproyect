@@ -87,7 +87,7 @@ def load_tok(path):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--pack", required=True)
-    ap.add_argument("--tok", default="/mnt/nvme/maya/glm53-fp8/tokenizer.json")
+    ap.add_argument("--tok", default=str(pathlib.Path(__file__).resolve().parents[2] / "models/glm53-fp8/tokenizer.json"))
     ap.add_argument("--exe", default=str(pathlib.Path(__file__).resolve().parents[2] / "build" / "maya"))
     ap.add_argument("--max-new", type=int, default=6000)
     ap.add_argument("--runs", type=int, default=1, help="sampled runs per prompt (plus one greedy)")

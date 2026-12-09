@@ -20,8 +20,8 @@ import sys
 import time
 import urllib.request
 
-URL = "http://127.0.0.1:8090/v1/chat/completions"
-LOG = "/home/mark/LLM/maya/maya-ds4.log"
+URL = os.environ.get("MAYA_DS4_URL", "http://127.0.0.1:8090/v1/chat/completions")
+LOG = os.environ.get("MAYA_DS4_LOG", "maya-ds4.log")
 
 from PIL import Image  # noqa: E402
 

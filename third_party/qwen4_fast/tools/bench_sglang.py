@@ -11,7 +11,7 @@ def run_mode(name, spec_kwargs):
     print(f"\n================ SGLang 1.0.0 [{name}] ================", flush=True)
     t_load0 = time.perf_counter()
     eng = sgl.Engine(
-        model_path="/root/models/qwen4_nvfp4",
+        model_path="models/qwen4_nvfp4",
         trust_remote_code=True,
         json_model_override_args='{"architectures": ["Qwen4ExpForConditionalGeneration"], "model_type": "qwen4_exp", "text_config": {"model_type": "qwen4_exp_text"}}',
         quantization="modelopt_mixed",
@@ -54,7 +54,7 @@ if __name__ == "__main__":
     try:
         all_res["sglang_dflash2"] = run_mode("DFlash2", {
             "speculative_algorithm": "DFLASH",
-            "speculative_draft_model_path": "/root/models/dflash2",
+            "speculative_draft_model_path": "models/dflash2",
             "speculative_dflash_block_size": 8,
             "speculative_draft_kv_cache_dtype": "bf16",
             "speculative_use_block_verification": True,

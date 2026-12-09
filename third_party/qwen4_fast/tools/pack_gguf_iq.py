@@ -439,12 +439,12 @@ def pack_cvec_gguf(cvec_gguf: str, out_path: str):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--gguf",       help="Path to Qwen4-35B-A3B-GSQ-RCO-*.gguf (shard 1)")
-    ap.add_argument("--out",        default="/root/models/qwen4_iq.q4iq")
+    ap.add_argument("--out",        default="models/qwen4_iq.q4iq")
     ap.add_argument("--dflash-dir", help="Path to RadixArk/Qwen4-35B-A3B-Dflash2 dir")
-    ap.add_argument("--dflash-out", default="/root/models/dflash2_q4.q4iq")
+    ap.add_argument("--dflash-out", default="models/dflash2_q4.q4iq")
     ap.add_argument("--df-q8",      action="store_true", help="Pack DFlash2 as Q8_0 instead of Q4_0")
     ap.add_argument("--cvec-gguf",  help="Optional path to qwen4-35b-a3b-cvec-nht.gguf")
-    ap.add_argument("--cvec-out",   default="/root/models/cvec.q4iq")
+    ap.add_argument("--cvec-out",   default="models/cvec.q4iq")
     args = ap.parse_args()
 
     if args.gguf:

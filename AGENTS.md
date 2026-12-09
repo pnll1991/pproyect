@@ -1,7 +1,8 @@
 # Project rules for agents (especially the local model)
 
-Machine: 31 GiB RAM total, swap is zram-only (16 GiB compressed), RTX 3090 24 GiB.
-A resident `qwen4_fast_iq` server (`serve/qwen4_fast_server.py`) already pins
+Reference machine (the one this was developed on — rescale every number below to yours):
+~32 GB RAM total, swap is zram-only (16 GiB compressed), one RTX 3090 24 GiB.
+On it, a resident `qwen4_fast_iq` server (`serve/qwen4_fast_server.py`) already pins
 ~11.5 GiB of host RAM (PLE n-gram UVA table) and ~22 GiB of VRAM. Free RAM is
 scarce; `systemd-oomd` kills the whole agent cgroup when memory+swap exceed
 90% (this killed the local-model session twice on 2026-12-09, 14:54 and 15:06).
@@ -25,7 +26,7 @@ scarce; `systemd-oomd` kills the whole agent cgroup when memory+swap exceed
 - Before any command expected to use >1 GiB, run `free -h` and proceed only
   if there is real headroom. If tensor bytes are genuinely needed, stream
   them in chunks of at most 64 MiB (`seek`/`read(n)`), never whole-file.
-- The user service (`qwen4-fast.service`) runs `--max-seq 524544 --kv int8`
+- The reference machine's example user service (`qwen4-fast.service`) runs `--max-seq 524544 --kv int8`
   (≈500K tier): same ~5 GiB KV footprint as the former 1M/int4 config but
   at 8-bit precision. The wrapper default if launched manually is
   `--max-seq 131072 --kv int8`. `--max-seq 1048576 --kv int4` is only for

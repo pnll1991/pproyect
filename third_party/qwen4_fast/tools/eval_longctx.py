@@ -24,7 +24,7 @@ HAYSTACK_PARAGRAPHS = [
     "Numerical linear algebra routines rely on blocked Householder reflections and panel factorizations to recast memory-bound Level-2 BLAS updates into compute-bound Level-3 matrix multiplications that run near peak hardware FLOP/s.",
 ]
 
-def load_tokenizer(path="/root/models/qwen4_nvfp4"):
+def load_tokenizer(path="models/qwen4_nvfp4"):
     try:
         from transformers import AutoTokenizer
         return AutoTokenizer.from_pretrained(path, trust_remote_code=True)
@@ -107,7 +107,7 @@ def main():
     ap.add_argument("--task", default="code", choices=["code", "prose"])
     ap.add_argument("--depth", type=float, default=0.5)
     ap.add_argument("--bin", default="/root/qwen4_engine/qwen4_fast")
-    ap.add_argument("--model-dir", default="/root/models/qwen4_nvfp4")
+    ap.add_argument("--model-dir", default="models/qwen4_nvfp4")
     args, extra = ap.parse_known_args()
 
     tok = load_tokenizer(args.model_dir)

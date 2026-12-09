@@ -260,7 +260,8 @@ def main():
     ap.add_argument("--damp", default="0.1", help="relative diagonal damping (a comma list to sweep)")
     ap.add_argument("--dshrink", default="0", help="down Hessian pulled toward its diagonal (a comma list to sweep)")
     ap.add_argument("--chunk", type=int, default=4, help="experts rounded together (GPU memory)")
-    ap.add_argument("--ggml", default="/mnt/nvme/maya/ggml-so/bin/libggml-base.so")
+    ap.add_argument("--ggml", default=str(pathlib.Path(__file__).resolve().parents[2] / "third_party/llama.cpp/build/bin/libggml-base.so"),
+                    help="libggml-base.so from your llama.cpp build (override --ggml)")
     ap.add_argument("--threads", type=int, default=12)
     a = ap.parse_args()
     import json

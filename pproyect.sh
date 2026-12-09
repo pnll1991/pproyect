@@ -4,13 +4,12 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
 
-export PATH="/opt/cuda/bin:${PATH}"
-export LD_LIBRARY_PATH="/opt/cuda/lib64:${LD_LIBRARY_PATH:-}"
+# Prefer a toolkit install at /opt/cuda when present (harmless elsewhere).
+[[ -d /opt/cuda/bin ]] && export PATH="/opt/cuda/bin:${PATH}"
+[[ -d /opt/cuda/lib64 ]] && export LD_LIBRARY_PATH="/opt/cuda/lib64:${LD_LIBRARY_PATH:-}"
 
 if [[ -x "${ROOT}/.venv/bin/python" ]]; then
   PY="${ROOT}/.venv/bin/python"
-elif [[ -x "/home/paolozky/bench-inkling/.venv/bin/python" ]]; then
-  PY="/home/paolozky/bench-inkling/.venv/bin/python"
 else
   PY="$(command -v python3 || command -v python)"
 fi

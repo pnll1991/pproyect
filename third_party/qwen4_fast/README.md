@@ -205,14 +205,14 @@ nvcc -O3 -std=c++17 --use_fast_math \
 # 64K INT8 daily driver (11.63 GiB VRAM, 77% hot experts in VRAM)
 python3 tools/bench_iq_3090_4070.py \
   --bin ./qwen4_fast_iq \
-  --tokenizer /root/models/q4tok/tokenizer-compat \
+  --tokenizer models/q4tok/tokenizer-compat \
   --expert-profile profiles/expert_profile_q4ep.bin \
   --mode both --max-seq 65536 --kv int8
 
 # 256K INT4 long context on 12 GB (11.63 GiB VRAM, 70% hot experts in VRAM)
 python3 tools/bench_iq_3090_4070.py \
   --bin ./qwen4_fast_iq \
-  --tokenizer /root/models/q4tok/tokenizer-compat \
+  --tokenizer models/q4tok/tokenizer-compat \
   --expert-profile profiles/expert_profile_q4ep.bin \
   --mode both --max-seq 262144 --kv int4
 ```
@@ -224,16 +224,16 @@ python3 tools/bench_iq_3090_4070.py \
 pip install huggingface_hub transformers safetensors jinja2
 python3 -c '
 from huggingface_hub import hf_hub_download, snapshot_download
-hf_hub_download("alesha-pro/Qwen4-35B-A3B-GSQ-RCO-Uncensored-GGUF", filename="Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf", local_dir="/root/models")
-hf_hub_download("alesha-pro/Qwen4-35B-A3B-GSQ-RCO-Uncensored-GGUF", filename="ngram/Qwen4-35B-A3B-ngram-IQ4_NL.gguf", local_dir="/root/models")
-hf_hub_download("alesha-pro/Qwen4-35B-A3B-GSQ-RCO-Uncensored-GGUF", filename="qwen4-35b-a3b-cvec-nht.gguf", local_dir="/root/models")
-snapshot_download("RadixArk/Qwen4-35B-A3B-Dflash2", allow_patterns=["model.safetensors","config.json"], local_dir="/root/models/dflash2")
-snapshot_download("Qwen/Qwen4-35B-A3B", allow_patterns=["tokenizer-compat/*"], local_dir="/root/models/q4tok")
+hf_hub_download("alesha-pro/Qwen4-35B-A3B-GSQ-RCO-Uncensored-GGUF", filename="Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf", local_dir="models")
+hf_hub_download("alesha-pro/Qwen4-35B-A3B-GSQ-RCO-Uncensored-GGUF", filename="ngram/Qwen4-35B-A3B-ngram-IQ4_NL.gguf", local_dir="models")
+hf_hub_download("alesha-pro/Qwen4-35B-A3B-GSQ-RCO-Uncensored-GGUF", filename="qwen4-35b-a3b-cvec-nht.gguf", local_dir="models")
+snapshot_download("RadixArk/Qwen4-35B-A3B-Dflash2", allow_patterns=["model.safetensors","config.json"], local_dir="models/dflash2")
+snapshot_download("Qwen/Qwen4-35B-A3B", allow_patterns=["tokenizer-compat/*"], local_dir="models/q4tok")
 '
 python3 tools/pack_gguf_iq.py \
-  --gguf /root/models/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf --out /root/models/qwen4_iq.q4iq \
-  --dflash-dir /root/models/dflash2 --dflash-out /root/models/dflash2_q4.q4iq \
-  --cvec-gguf /root/models/qwen4-35b-a3b-cvec-nht.gguf --cvec-out /root/models/cvec.q4iq
+  --gguf models/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf --out models/qwen4_iq.q4iq \
+  --dflash-dir models/dflash2 --dflash-out models/dflash2_q4.q4iq \
+  --cvec-gguf models/qwen4-35b-a3b-cvec-nht.gguf --cvec-out models/cvec.q4iq
 
 # 2. Compile multi-arch fatbin (sm_86 + sm_89 + sm_120 — 0 spills on sm_86!)
 nvcc -O3 -std=c++17 --use_fast_math \
@@ -243,9 +243,9 @@ nvcc -O3 -std=c++17 --use_fast_math \
   csrc/engine_iq.cu -lcublas -o qwen4_fast_iq
 
 # 3. Run on RTX 3090 (24 GB: 64K BF16 / 512K INT8 / 1M INT4) or 12 GB RTX 4070 (pass --expert-profile!)
-python3 tools/bench_iq_3090_4070.py --bin ./qwen4_fast_iq --tokenizer /root/models/q4tok/tokenizer-compat --mode both --max-seq 65536 --kv bf16 --profile-step
-python3 tools/bench_iq_3090_4070.py --bin ./qwen4_fast_iq --tokenizer /root/models/q4tok/tokenizer-compat --mode dflash2 --max-seq 1048576 --kv int4 --needle-len 1000000
-python3 tools/bench_iq_3090_4070.py --bin ./qwen4_fast_iq --tokenizer /root/models/q4tok/tokenizer-compat --expert-profile profiles/expert_profile_q4ep.bin --mode both --max-seq 65536 --kv int8
+python3 tools/bench_iq_3090_4070.py --bin ./qwen4_fast_iq --tokenizer models/q4tok/tokenizer-compat --mode both --max-seq 65536 --kv bf16 --profile-step
+python3 tools/bench_iq_3090_4070.py --bin ./qwen4_fast_iq --tokenizer models/q4tok/tokenizer-compat --mode dflash2 --max-seq 1048576 --kv int4 --needle-len 1000000
+python3 tools/bench_iq_3090_4070.py --bin ./qwen4_fast_iq --tokenizer models/q4tok/tokenizer-compat --expert-profile profiles/expert_profile_q4ep.bin --mode both --max-seq 65536 --kv int8
 ```
 
 ---
@@ -257,8 +257,8 @@ python3 tools/bench_iq_3090_4070.py --bin ./qwen4_fast_iq --tokenizer /root/mode
 pip install huggingface_hub safetensors transformers datasets tiktoken xgrammar
 python3 -c '
 from huggingface_hub import snapshot_download
-snapshot_download("local-inference-lab/Qwen4-35B-A3B-NVFP4", local_dir="/root/models/qwen4_nvfp4")
-snapshot_download("RadixArk/Qwen4-35B-A3B-Dflash2", local_dir="/root/models/dflash2")
+snapshot_download("local-inference-lab/Qwen4-35B-A3B-NVFP4", local_dir="models/qwen4_nvfp4")
+snapshot_download("RadixArk/Qwen4-35B-A3B-Dflash2", local_dir="models/dflash2")
 '
 python3 tools/pack_weights.py
 ```

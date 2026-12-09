@@ -7,7 +7,7 @@ nospec and dflash2 modes, checks 100% token-for-token lossless parity, and decod
 import subprocess
 import sys
 
-def load_tokenizer(path="/root/models/qwen4_nvfp4"):
+def load_tokenizer(path="models/qwen4_nvfp4"):
     try:
         from transformers import AutoTokenizer
         return AutoTokenizer.from_pretrained(path, trust_remote_code=True)
@@ -28,7 +28,7 @@ PROMPTS = [
 ]
 
 def main():
-    tok = load_tokenizer("/root/models/qwen4_nvfp4")
+    tok = load_tokenizer("models/qwen4_nvfp4")
     max_new = int(sys.argv[1]) if len(sys.argv) > 1 else 256
     extra = sys.argv[2:]
 

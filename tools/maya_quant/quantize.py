@@ -135,7 +135,8 @@ def main():
     ap.add_argument("--ref", required=True)
     ap.add_argument("--recipe", required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--ggml", default="/mnt/nvme/maya/ggml-so/bin/libggml-base.so")
+    ap.add_argument("--ggml", default=str(HERE.parents[1] / "third_party/llama.cpp/build/bin/libggml-base.so"),
+                    help="libggml-base.so from your llama.cpp build (override --ggml)")
     ap.add_argument("--threads", type=int, default=12)
     ap.add_argument("--split-gb", type=float, default=48.0)
     ap.add_argument("--name", default="GLM-5.3-Flash Maya")

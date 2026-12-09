@@ -250,10 +250,10 @@ After=network.target
 
 [Service]
 Type=simple
-WorkingDirectory=/home/paolozky/Projects/pproyect
+WorkingDirectory=%h/Projects/pproyect
 Environment=PATH=/opt/cuda/bin:/usr/local/bin:/usr/bin:/bin
 Environment=LD_LIBRARY_PATH=/opt/cuda/lib64
-ExecStart=/home/paolozky/bench-inkling/.venv/bin/python serve/server.py --engine maya --config docs/inkling2-mini/pproyect.json --host 127.0.0.1 --port 18000
+ExecStart=%h/Projects/pproyect/.venv/bin/python serve/server.py --engine maya --config docs/inkling2-mini/pproyect.json --host 127.0.0.1 --port 18000
 Restart=on-failure
 RestartSec=3
 
@@ -291,7 +291,8 @@ nvcc -O3 -std=c++17 --use_fast_math \
   third_party/qwen4_fast/csrc/engine_iq.cu -lcublas \
   -o third_party/qwen4_fast/qwen4_fast_iq
 
-# Serve at http://127.0.0.1:18000 (path defaults point at local packs; override with flags)
+# Serve at http://127.0.0.1:18000 (pack defaults live under ./models/qwen4_iq; override with the
+# --model/--ple/--dflash/--tokenizer flags or the QWEN4_MODELS_DIR/QWEN4_MODEL/... env vars)
 python serve/qwen4_fast_server.py --max-seq 524544 --kv int8 --reasoning-budget-tokens 8192
 ```
 

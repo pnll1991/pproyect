@@ -23,7 +23,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-MODEL_DIR = "/root/models/qwen4_nvfp4"
+MODEL_DIR = "models/qwen4_nvfp4"
 ENGINE_BIN = "/root/qwen4_engine/qwen4_fast"
 DATA_CACHE = Path("/root/eval_cache")
 
@@ -429,13 +429,13 @@ def main():
     MODEL_DIR = args.tokenizer
 
     CONFIG_MAP = {
-        "IQ3_3090":  ["--model", "/root/models/qwen4_iq.q4iq",
-                      "--ple-gguf", "/root/models/ngram/Qwen4-35B-A3B-ngram-IQ4_NL.gguf",
-                      "--dflash", "/root/models/dflash2_q4.q4iq",
+        "IQ3_3090":  ["--model", "models/qwen4_iq.q4iq",
+                      "--ple-gguf", "models/ngram/Qwen4-35B-A3B-ngram-IQ4_NL.gguf",
+                      "--dflash", "models/dflash2_q4.q4iq",
                       "--max-seq", "8192", "--kv", "bf16"],
-        "IQ3_3090_W4": ["--model", "/root/models/qwen4_iq3xxs.q4iq",
-                        "--ple-gguf", "/root/models/ngram/Qwen4-35B-A3B-ngram-IQ4_NL.gguf",
-                        "--dflash", "/root/models/dflash2_q4.q4iq",
+        "IQ3_3090_W4": ["--model", "models/qwen4_iq3xxs.q4iq",
+                        "--ple-gguf", "models/ngram/Qwen4-35B-A3B-ngram-IQ4_NL.gguf",
+                        "--dflash", "models/dflash2_q4.q4iq",
                         "--max-seq", "8192", "--kv", "bf16"],
         "REF":       ["--dense-bf16", "--jmeans-lmhead"],
         "FLAGSHIP":  ["--jmeans-lmhead"],

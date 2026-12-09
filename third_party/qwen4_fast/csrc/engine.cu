@@ -4077,9 +4077,9 @@ struct Qwen4Engine {
 // CLI Entrypoint: takes comma-separated prompt token IDs, runs nospec or dflash2
 // ============================================================================
 int main(int argc, char** argv) {
-    std::string target_q4b = "/root/models/qwen4_gpu.q4b";
-    std::string dflash_q4b = "/root/models/dflash2.q4b";
-    std::string raw_dir    = "/root/models/qwen4_nvfp4";
+    std::string target_q4b = "models/qwen4_gpu.q4b";
+    std::string dflash_q4b = "models/dflash2.q4b";
+    std::string raw_dir    = "models/qwen4_nvfp4";
     std::string mode         = "both";
     std::string ids_str      = "9707,1879"; // default "Hello world"
     std::string ids_list     = "";          // optional semicolon-separated list of prompts (single model load!)
