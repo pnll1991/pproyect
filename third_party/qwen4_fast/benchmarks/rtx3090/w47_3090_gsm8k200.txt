@@ -1,0 +1,2 @@
+=== GSM8K-200 Summary (max_new=512, greedy) ===
+  IQ3_3090_W4 : acc=196/200 (98.00%) | exact_vs_ref=200/200 | avg_tps= 463.7 | avg_accept=5.816 | wall=81.8s

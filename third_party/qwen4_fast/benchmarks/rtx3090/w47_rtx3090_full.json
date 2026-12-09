@@ -1,0 +1,453 @@
+{
+  "profile_and_pp2048": {
+    "label": "pp2048_df",
+    "wall_s": 19.89,
+    "prompts": {
+      "0": {
+        "prompt_tokens": 2048,
+        "nospec": "[NOSPEC]  16 tokens | 147.6 tok/s | prefill=5336.8 tok/s (ttft=0.384s) | first 16 ids: 220 16 13 17 20 578 198 262 460 680 271 727 1817 516 18301 14707",
+        "nospec_n": 16
+      }
+    },
+    "profile": {
+      "T=1 dense (graph)": "6.319 ms",
+      "T=8 verify (graph)": "9.900 ms",
+      "T=16 verify (graph)": "15.395 ms",
+      "T=32 verify (graph)": "23.660 ms",
+      "T=64 verify (graph)": "38.905 ms",
+      "T=128 verify (graph)": "73.706 ms",
+      "DFlash2 draft (graph)": "1.320 ms",
+      "DF+Verify mega (graph)": "12.020 ms",
+      "commit(acc=5, graph)": "0.531 ms"
+    },
+    "header": [
+      "GPU: NVIDIA GeForce RTX 3090 (sm_86, 82 SMs, 23.56 GiB VRAM)",
+      "Loaded dense weights (1.15 GiB raw + 1.86 GiB s8tc_packed + 0.27 GiB DF2-Q4 LM) in 1.27s",
+      "Loaded DFlash2 drafter (159.0 MiB VRAM + 0-VRAM UVA codebooks)",
+      "Loaded PLE IQ4_NL table (10.73 GiB) into zero-copy UVA RAM in 7.89s",
+      "Experts resident: 10240/10240 (100.0% VRAM = 11.28 GiB, UVA RAM = 0.00 GiB, profile=round-robin) loaded in 3.51s",
+      "Ready! max_seq=16384 (BF16 KV, QSA-Top2048 INT8-TC) | VRAM used: 16.51 / 23.56 GiB (7.05 GiB free)",
+      "CUDA Graphs captured (T=1..128 dense+sparse, pf_chunk=2048, commit[1..8], DFlash2+Verify mega, df_vocab=248320)!"
+    ]
+  },
+  "pp8192_df": {
+    "label": "pp8192_df",
+    "wall_s": 18.3,
+    "prompts": {
+      "0": {
+        "prompt_tokens": 8192,
+        "nospec": "[NOSPEC]  16 tokens | 147.3 tok/s | prefill=5197.2 tok/s (ttft=1.576s) | first 16 ids: 198 262 460 680 271 727 1817 516 18301 14707 14116 74830 11 11823 28 15",
+        "nospec_n": 16
+      }
+    },
+    "profile": {},
+    "header": [
+      "GPU: NVIDIA GeForce RTX 3090 (sm_86, 82 SMs, 23.56 GiB VRAM)",
+      "Loaded dense weights (1.15 GiB raw + 1.86 GiB s8tc_packed + 0.27 GiB DF2-Q4 LM) in 1.43s",
+      "Loaded DFlash2 drafter (159.0 MiB VRAM + 0-VRAM UVA codebooks)",
+      "Loaded PLE IQ4_NL table (10.73 GiB) into zero-copy UVA RAM in 8.04s",
+      "Experts resident: 10240/10240 (100.0% VRAM = 11.28 GiB, UVA RAM = 0.00 GiB, profile=round-robin) loaded in 3.23s",
+      "Ready! max_seq=16384 (BF16 KV, QSA-Top2048 INT8-TC) | VRAM used: 16.51 / 23.56 GiB (7.05 GiB free)",
+      "CUDA Graphs captured (T=1..128 dense+sparse, pf_chunk=2048, commit[1..8], DFlash2+Verify mega, df_vocab=248320)!"
+    ]
+  },
+  "board_think_off_dflash2_256": {
+    "label": "board_off_df2_256",
+    "wall_s": 25.92,
+    "prompts": {
+      "0": {
+        "prompt_tokens": 25,
+        "nospec": "[NOSPEC]  256 tokens | 161.1 tok/s | prefill=939.7 tok/s (ttft=0.027s) | first 16 ids: 2 561 7943 314 43934 25 357 17642 85470 1083 60277 59930 271 12189 279 16111",
+        "nospec_n": 256,
+        "spec": "[DFLASH2] 256 tokens | 205.0 tok/s | avg_accept=2.520 | prefill=1016.2 tok/s (ttft=0.025s) | first 16 ids: 2 561 7943 314 43934 25 357 17642 85470 1083 60277 59930 271 12189 279 16111",
+        "spec_preview": "# The Engine of Understanding: A Deep Dive into Transformer Attention\n\nSince the publication of the landmark 2017 paper \"Attention Is All You Need,\" the Transformer architecture has revolutionized the field of Natural Language Processing (NLP) and, subsequently, almost all of machine learning. At the heart of this architecture",
+        "spec_n": 256,
+        "parity": "[PARITY]  256/256 exact match (0-DIFF PASS)",
+        "spec_text_head": "# The Engine of Understanding: A Deep Dive into Transformer Attention\n\nSince the publication of the landmark 2017 paper \"Attention Is All You Need,\" the Transformer architecture has revolutionized the field of Natural Language Processing (NLP) and, subsequently, almost all of machine learning. At th"
+      },
+      "1": {
+        "prompt_tokens": 25,
+        "nospec": "[NOSPEC]  256 tokens | 162.1 tok/s | prefill=963.7 tok/s (ttft=0.026s) | first 16 ids: 8160 369 264 4101 11 1575 44145 290 7873 314 279 2972 2114 5607 366 332",
+        "nospec_n": 256,
+        "spec": "[DFLASH2] 256 tokens | 304.9 tok/s | avg_accept=3.853 | prefill=993.4 tok/s (ttft=0.025s) | first 16 ids: 8160 369 264 4101 11 1575 44145 290 7873 314 279 2972 2114 5607 366 332",
+        "spec_preview": "Here is a clean, well-commented implementation of the **Quicksort** algorithm in Python. \n\nThis implementation uses the **Lomuto partition scheme**, which is widely used for its simplicity and readability.\n\n```python\ndef quicksort(arr):\n    \"\"\"\n    Public-facing function to sort an array using",
+        "spec_n": 256,
+        "parity": "[PARITY]  256/256 exact match (0-DIFF PASS)",
+        "spec_text_head": "Here is a clean, well-commented implementation of the **Quicksort** algorithm in Python. \n\nThis implementation uses the **Lomuto partition scheme**, which is widely used for its simplicity and readability.\n\n```python\ndef quicksort(arr):\n    \"\"\"\n    Public-facing function to sort an array using Quick"
+      },
+      "2": {
+        "prompt_tokens": 59,
+        "nospec": "[NOSPEC]  256 tokens | 161.8 tok/s | prefill=1330.6 tok/s (ttft=0.044s) | first 16 ids: 58 198 220 313 198 262 328 3662 763 328 2817 9546 67 12 15 16",
+        "nospec_n": 256,
+        "spec": "[DFLASH2] 256 tokens | 410.5 tok/s | avg_accept=5.120 | prefill=1375.5 tok/s (ttft=0.043s) | first 16 ids: 58 198 220 313 198 262 328 3662 763 328 2817 9546 67 12 15 16",
+        "spec_preview": "[\n  {\n    \"host\": \"web-prod-01\",\n    \"region\": \"us-east-1\",\n    \"cpu_pct\": 42.7,\n    \"mem_gb\": 12.3,\n    \"p99_ms\": 187",
+        "spec_n": 256,
+        "parity": "[PARITY]  256/256 exact match (0-DIFF PASS)",
+        "spec_text_head": "[\n  {\n    \"host\": \"web-prod-01\",\n    \"region\": \"us-east-1\",\n    \"cpu_pct\": 42.7,\n    \"mem_gb\": 12.3,\n    \"p99_ms\": 187,\n    \"status\": \"healthy\",\n    \"alerts\": []\n  },\n  {\n    \"host\": \"web-prod-02\",\n    \"region\": \"us-east-1\",\n    \"cpu_pct\": 78.1,\n    \"mem_gb\": 14.9,\n    \"p99_ms\": 342,\n    \"status\": \""
+      },
+      "3": {
+        "prompt_tokens": 273,
+        "nospec": "[NOSPEC]  212 tokens | 160.8 tok/s | prefill=3012.9 tok/s (ttft=0.091s) | first 16 ids: 71093 12305 198 1005 22784 4272 570 25 198 262 687 1259 2251 3676 701 11",
+        "nospec_n": 212,
+        "spec": "[DFLASH2] 212 tokens | 606.1 tok/s | avg_accept=7.889 | prefill=3217.2 tok/s (ttft=0.085s) | first 16 ids: 71093 12305 198 1005 22784 4272 570 25 198 262 687 1259 2251 3676 701 11",
+        "spec_preview": "```python\nclass MonitorSoak:\n    def __init__(self, timeout_s: float = 30.0):\n        self.timeout_s = timeout_s\n        self.failed_requests = 0\n        self.successes = 0\n        self.latencies = []\n\n    def record(self,",
+        "spec_n": 212,
+        "parity": "[PARITY]  212/212 exact match (0-DIFF PASS)",
+        "spec_text_head": "```python\nclass MonitorSoak:\n    def __init__(self, timeout_s: float = 30.0):\n        self.timeout_s = timeout_s\n        self.failed_requests = 0\n        self.successes = 0\n        self.latencies = []\n\n    def record(self, ok: bool, latency_ms: float) -> None:\n        if ok:\n            self.success"
+      }
+    },
+    "profile": {},
+    "header": [
+      "GPU: NVIDIA GeForce RTX 3090 (sm_86, 82 SMs, 23.56 GiB VRAM)",
+      "Loaded dense weights (1.15 GiB raw + 1.86 GiB s8tc_packed + 0.27 GiB DF2-Q4 LM) in 1.25s",
+      "Loaded DFlash2 drafter (159.0 MiB VRAM + 0-VRAM UVA codebooks)",
+      "Loaded PLE IQ4_NL table (10.73 GiB) into zero-copy UVA RAM in 8.06s",
+      "Experts resident: 10240/10240 (100.0% VRAM = 11.28 GiB, UVA RAM = 0.00 GiB, profile=round-robin) loaded in 3.07s",
+      "Ready! max_seq=65536 (BF16 KV, QSA-Top2048 INT8-TC) | VRAM used: 17.46 / 23.56 GiB (6.10 GiB free)",
+      "CUDA Graphs captured (T=1..128 dense+sparse, pf_chunk=2048, commit[1..8], DFlash2+Verify mega, df_vocab=248320)!"
+    ]
+  },
+  "board_think_off_hybrid_256": {
+    "label": "board_off_hyb_256",
+    "wall_s": 27.48,
+    "prompts": {
+      "0": {
+        "prompt_tokens": 25,
+        "nospec": "[NOSPEC]  256 tokens | 161.3 tok/s | prefill=938.1 tok/s (ttft=0.027s) | first 16 ids: 2 561 7943 314 43934 25 357 17642 85470 1083 60277 59930 271 12189 279 16111",
+        "nospec_n": 256,
+        "spec": "[HYBRID] 256 tokens | 205.2 tok/s | avg_accept=2.520 | prefill=1012.4 tok/s (ttft=0.025s) | first 16 ids: 2 561 7943 314 43934 25 357 17642 85470 1083 60277 59930 271 12189 279 16111",
+        "spec_preview": "# The Engine of Understanding: A Deep Dive into Transformer Attention\n\nSince the publication of the landmark 2017 paper \"Attention Is All You Need,\" the Transformer architecture has revolutionized the field of Natural Language Processing (NLP) and, subsequently, almost all of machine learning. At the heart of this architecture",
+        "spec_n": 256,
+        "parity": "[PARITY]  256/256 exact match (0-DIFF PASS)",
+        "spec_text_head": "# The Engine of Understanding: A Deep Dive into Transformer Attention\n\nSince the publication of the landmark 2017 paper \"Attention Is All You Need,\" the Transformer architecture has revolutionized the field of Natural Language Processing (NLP) and, subsequently, almost all of machine learning. At th"
+      },
+      "1": {
+        "prompt_tokens": 25,
+        "nospec": "[NOSPEC]  256 tokens | 162.0 tok/s | prefill=962.7 tok/s (ttft=0.026s) | first 16 ids: 8160 369 264 4101 11 1575 44145 290 7873 314 279 2972 2114 5607 366 332",
+        "nospec_n": 256,
+        "spec": "[HYBRID] 256 tokens | 297.7 tok/s | avg_accept=3.743 | prefill=999.4 tok/s (ttft=0.025s) | first 16 ids: 8160 369 264 4101 11 1575 44145 290 7873 314 279 2972 2114 5607 366 332",
+        "spec_preview": "Here is a clean, well-commented implementation of the **Quicksort** algorithm in Python. \n\nThis implementation uses the **Lomuto partition scheme**, which is widely used for its simplicity and readability.\n\n```python\ndef quicksort(arr):\n    \"\"\"\n    Public-facing function to sort an array using",
+        "spec_n": 256,
+        "parity": "[PARITY]  256/256 exact match (0-DIFF PASS)",
+        "spec_text_head": "Here is a clean, well-commented implementation of the **Quicksort** algorithm in Python. \n\nThis implementation uses the **Lomuto partition scheme**, which is widely used for its simplicity and readability.\n\n```python\ndef quicksort(arr):\n    \"\"\"\n    Public-facing function to sort an array using Quick"
+      },
+      "2": {
+        "prompt_tokens": 59,
+        "nospec": "[NOSPEC]  256 tokens | 161.8 tok/s | prefill=1338.0 tok/s (ttft=0.044s) | first 16 ids: 58 198 220 313 198 262 328 3662 763 328 2817 9546 67 12 15 16",
+        "nospec_n": 256,
+        "spec": "[HYBRID] 256 tokens | 337.2 tok/s | avg_accept=4.830 | prefill=1369.2 tok/s (ttft=0.043s) | first 16 ids: 58 198 220 313 198 262 328 3662 763 328 2817 9546 67 12 15 16",
+        "spec_preview": "[\n  {\n    \"host\": \"web-prod-01\",\n    \"region\": \"us-east-1\",\n    \"cpu_pct\": 42.7,\n    \"mem_gb\": 12.3,\n    \"p99_ms\": 187",
+        "spec_n": 256,
+        "parity": "[PARITY]  256/256 exact match (0-DIFF PASS)",
+        "spec_text_head": "[\n  {\n    \"host\": \"web-prod-01\",\n    \"region\": \"us-east-1\",\n    \"cpu_pct\": 42.7,\n    \"mem_gb\": 12.3,\n    \"p99_ms\": 187,\n    \"status\": \"healthy\",\n    \"alerts\": []\n  },\n  {\n    \"host\": \"web-prod-02\",\n    \"region\": \"us-east-1\",\n    \"cpu_pct\": 78.1,\n    \"mem_gb\": 14.9,\n    \"p99_ms\": 342,\n    \"status\": \""
+      },
+      "3": {
+        "prompt_tokens": 273,
+        "nospec": "[NOSPEC]  212 tokens | 160.9 tok/s | prefill=3035.2 tok/s (ttft=0.090s) | first 16 ids: 71093 12305 198 1005 22784 4272 570 25 198 262 687 1259 2251 3676 701 11",
+        "nospec_n": 212,
+        "spec": "[HYBRID] 212 tokens | 654.2 tok/s | avg_accept=14.067 | prefill=3220.5 tok/s (ttft=0.085s) | first 16 ids: 71093 12305 198 1005 22784 4272 570 25 198 262 687 1259 2251 3676 701 11",
+        "spec_preview": "```python\nclass MonitorSoak:\n    def __init__(self, timeout_s: float = 30.0):\n        self.timeout_s = timeout_s\n        self.failed_requests = 0\n        self.successes = 0\n        self.latencies = []\n\n    def record(self,",
+        "spec_n": 212,
+        "parity": "[PARITY]  212/212 exact match (0-DIFF PASS)",
+        "spec_text_head": "```python\nclass MonitorSoak:\n    def __init__(self, timeout_s: float = 30.0):\n        self.timeout_s = timeout_s\n        self.failed_requests = 0\n        self.successes = 0\n        self.latencies = []\n\n    def record(self, ok: bool, latency_ms: float) -> None:\n        if ok:\n            self.success"
+      }
+    },
+    "profile": {},
+    "header": [
+      "GPU: NVIDIA GeForce RTX 3090 (sm_86, 82 SMs, 23.56 GiB VRAM)",
+      "Loaded dense weights (1.15 GiB raw + 1.86 GiB s8tc_packed + 0.27 GiB DF2-Q4 LM) in 1.41s",
+      "Loaded DFlash2 drafter (159.0 MiB VRAM + 0-VRAM UVA codebooks)",
+      "Loaded PLE IQ4_NL table (10.73 GiB) into zero-copy UVA RAM in 8.58s",
+      "Experts resident: 10240/10240 (100.0% VRAM = 11.28 GiB, UVA RAM = 0.00 GiB, profile=round-robin) loaded in 3.86s",
+      "Ready! max_seq=65536 (BF16 KV, QSA-Top2048 INT8-TC) | VRAM used: 17.46 / 23.56 GiB (6.10 GiB free)",
+      "CUDA Graphs captured (T=1..128 dense+sparse, pf_chunk=2048, commit[1..8], DFlash2+Verify mega, df_vocab=248320)!"
+    ]
+  },
+  "board_think_on_dflash2_256": {
+    "label": "board_on_df2_256",
+    "wall_s": 26.14,
+    "prompts": {
+      "0": {
+        "prompt_tokens": 23,
+        "nospec": "[NOSPEC]  256 tokens | 162.1 tok/s | prefill=908.5 tok/s (ttft=0.025s) | first 16 ids: 8160 579 264 7047 1817 421 11177 310 279 8627 383 41163 6326 25 271 16",
+        "nospec_n": 256,
+        "spec": "[DFLASH2] 256 tokens | 290.7 tok/s | avg_accept=3.556 | prefill=994.0 tok/s (ttft=0.023s) | first 16 ids: 8160 579 264 7047 1817 421 11177 310 279 8627 383 41163 6326 25 271 16",
+        "spec_preview": "Here's a thinking process that leads to the essay on transformer attention:\n\n1.  **Analyze the Request:**\n    *   **Topic:** Transformer Attention (Self-Attention mechanism).\n    *   **Format:** Detailed essay.\n    *   **Length:** Approximately 800 words.\n",
+        "spec_n": 256,
+        "parity": "[PARITY]  256/256 exact match (0-DIFF PASS)",
+        "spec_text_head": "Here's a thinking process that leads to the essay on transformer attention:\n\n1.  **Analyze the Request:**\n    *   **Topic:** Transformer Attention (Self-Attention mechanism).\n    *   **Format:** Detailed essay.\n    *   **Length:** Approximately 800 words.\n    *   **Goal:** Explain how it works, why "
+      },
+      "1": {
+        "prompt_tokens": 23,
+        "nospec": "[NOSPEC]  256 tokens | 163.2 tok/s | prefill=937.9 tok/s (ttft=0.025s) | first 16 ids: 8160 579 264 7047 1817 421 11177 310 279 11488 12654 7873 314 3841 6646 25",
+        "nospec_n": 256,
+        "spec": "[DFLASH2] 256 tokens | 337.5 tok/s | avg_accept=4.129 | prefill=979.7 tok/s (ttft=0.023s) | first 16 ids: 8160 579 264 7047 1817 421 11177 310 279 11488 12654 7873 314 3841 6646 25",
+        "spec_preview": "Here's a thinking process that leads to the suggested Python implementation of quicksort:\n\n1.  **Understand the Goal:** The user wants a Python implementation of the quicksort algorithm, complete with comments explaining *each step* of the process.\n\n2.  **Recall Quicksort Basics:**\n   ",
+        "spec_n": 256,
+        "parity": "[PARITY]  256/256 exact match (0-DIFF PASS)",
+        "spec_text_head": "Here's a thinking process that leads to the suggested Python implementation of quicksort:\n\n1.  **Understand the Goal:** The user wants a Python implementation of the quicksort algorithm, complete with comments explaining *each step* of the process.\n\n2.  **Recall Quicksort Basics:**\n    *   What is q"
+      },
+      "2": {
+        "prompt_tokens": 57,
+        "nospec": "[NOSPEC]  256 tokens | 162.9 tok/s | prefill=1335.2 tok/s (ttft=0.043s) | first 16 ids: 90700 8340 25 198 16 13 220 2972 2014 53983 279 5952 64700 198 262 348",
+        "nospec_n": 256,
+        "spec": "[DFLASH2] 256 tokens | 325.3 tok/s | avg_accept=4.031 | prefill=1373.0 tok/s (ttft=0.042s) | first 16 ids: 90700 8340 25 198 16 13 220 2972 2014 53983 279 5952 64700 198 262 348",
+        "spec_preview": "Thinking Process:\n1.  **Analyze the Request:**\n    *   Output: Valid JSON array.\n    *   Length: Exactly 20 records.\n    *   Content: Realistic synthetic server telemetry records.\n    *   Keys required: \"host\", \"region\", \"cpu_pct",
+        "spec_n": 256,
+        "parity": "[PARITY]  256/256 exact match (0-DIFF PASS)",
+        "spec_text_head": "Thinking Process:\n1.  **Analyze the Request:**\n    *   Output: Valid JSON array.\n    *   Length: Exactly 20 records.\n    *   Content: Realistic synthetic server telemetry records.\n    *   Keys required: \"host\", \"region\", \"cpu_pct\", \"mem_gb\", \"p99_ms\", \"status\", \"alerts\".\n    *   Constraint: Output *"
+      },
+      "3": {
+        "prompt_tokens": 271,
+        "nospec": "[NOSPEC]  256 tokens | 162.0 tok/s | prefill=3023.6 tok/s (ttft=0.090s) | first 16 ids: 90700 8340 25 198 760 1156 6587 310 28125 279 6816 1510 17854 1365 63 310",
+        "nospec_n": 256,
+        "spec": "[DFLASH2] 256 tokens | 459.8 tok/s | avg_accept=5.795 | prefill=3247.0 tok/s (ttft=0.083s) | first 16 ids: 90700 8340 25 198 760 1156 6587 310 28125 279 6816 1510 17854 1365 63 310",
+        "spec_preview": "Thinking Process:\nThe user wants to rename the attribute `failures` to `failed_requests` everywhere it's used, including dict keys. Wait, \"including dict keys\" - the dict key is `\"failures\"`. So I need to change the dict key `\"failures\"` to `\"failed_requests\"` as",
+        "spec_n": 256,
+        "parity": "[PARITY]  256/256 exact match (0-DIFF PASS)",
+        "spec_text_head": "Thinking Process:\nThe user wants to rename the attribute `failures` to `failed_requests` everywhere it's used, including dict keys. Wait, \"including dict keys\" - the dict key is `\"failures\"`. So I need to change the dict key `\"failures\"` to `\"failed_requests\"` as well.\n\nLet me re-read: \"Rename the a"
+      }
+    },
+    "profile": {},
+    "header": [
+      "GPU: NVIDIA GeForce RTX 3090 (sm_86, 82 SMs, 23.56 GiB VRAM)",
+      "Loaded dense weights (1.15 GiB raw + 1.86 GiB s8tc_packed + 0.27 GiB DF2-Q4 LM) in 1.34s",
+      "Loaded DFlash2 drafter (159.0 MiB VRAM + 0-VRAM UVA codebooks)",
+      "Loaded PLE IQ4_NL table (10.73 GiB) into zero-copy UVA RAM in 7.98s",
+      "Experts resident: 10240/10240 (100.0% VRAM = 11.28 GiB, UVA RAM = 0.00 GiB, profile=round-robin) loaded in 3.26s",
+      "Ready! max_seq=65536 (BF16 KV, QSA-Top2048 INT8-TC) | VRAM used: 17.46 / 23.56 GiB (6.10 GiB free)",
+      "CUDA Graphs captured (T=1..128 dense+sparse, pf_chunk=2048, commit[1..8], DFlash2+Verify mega, df_vocab=248320)!"
+    ]
+  },
+  "board_think_on_hybrid_256": {
+    "label": "board_on_hyb_256",
+    "wall_s": 26.18,
+    "prompts": {
+      "0": {
+        "prompt_tokens": 23,
+        "nospec": "[NOSPEC]  256 tokens | 162.2 tok/s | prefill=907.9 tok/s (ttft=0.025s) | first 16 ids: 8160 579 264 7047 1817 421 11177 310 279 8627 383 41163 6326 25 271 16",
+        "nospec_n": 256,
+        "spec": "[HYBRID] 256 tokens | 288.9 tok/s | avg_accept=3.507 | prefill=990.1 tok/s (ttft=0.023s) | first 16 ids: 8160 579 264 7047 1817 421 11177 310 279 8627 383 41163 6326 25 271 16",
+        "spec_preview": "Here's a thinking process that leads to the essay on transformer attention:\n\n1.  **Analyze the Request:**\n    *   **Topic:** Transformer Attention (Self-Attention mechanism).\n    *   **Format:** Detailed essay.\n    *   **Length:** Approximately 800 words.\n",
+        "spec_n": 256,
+        "parity": "[PARITY]  256/256 exact match (0-DIFF PASS)",
+        "spec_text_head": "Here's a thinking process that leads to the essay on transformer attention:\n\n1.  **Analyze the Request:**\n    *   **Topic:** Transformer Attention (Self-Attention mechanism).\n    *   **Format:** Detailed essay.\n    *   **Length:** Approximately 800 words.\n    *   **Goal:** Explain how it works, why "
+      },
+      "1": {
+        "prompt_tokens": 23,
+        "nospec": "[NOSPEC]  256 tokens | 163.2 tok/s | prefill=931.7 tok/s (ttft=0.025s) | first 16 ids: 8160 579 264 7047 1817 421 11177 310 279 11488 12654 7873 314 3841 6646 25",
+        "nospec_n": 256,
+        "spec": "[HYBRID] 256 tokens | 333.6 tok/s | avg_accept=4.063 | prefill=986.4 tok/s (ttft=0.023s) | first 16 ids: 8160 579 264 7047 1817 421 11177 310 279 11488 12654 7873 314 3841 6646 25",
+        "spec_preview": "Here's a thinking process that leads to the suggested Python implementation of quicksort:\n\n1.  **Understand the Goal:** The user wants a Python implementation of the quicksort algorithm, complete with comments explaining *each step* of the process.\n\n2.  **Recall Quicksort Basics:**\n   ",
+        "spec_n": 256,
+        "parity": "[PARITY]  256/256 exact match (0-DIFF PASS)",
+        "spec_text_head": "Here's a thinking process that leads to the suggested Python implementation of quicksort:\n\n1.  **Understand the Goal:** The user wants a Python implementation of the quicksort algorithm, complete with comments explaining *each step* of the process.\n\n2.  **Recall Quicksort Basics:**\n    *   What is q"
+      },
+      "2": {
+        "prompt_tokens": 57,
+        "nospec": "[NOSPEC]  256 tokens | 163.0 tok/s | prefill=1335.5 tok/s (ttft=0.043s) | first 16 ids: 90700 8340 25 198 16 13 220 2972 2014 53983 279 5952 64700 198 262 348",
+        "nospec_n": 256,
+        "spec": "[HYBRID] 256 tokens | 314.6 tok/s | avg_accept=3.969 | prefill=1371.4 tok/s (ttft=0.042s) | first 16 ids: 90700 8340 25 198 16 13 220 2972 2014 53983 279 5952 64700 198 262 348",
+        "spec_preview": "Thinking Process:\n1.  **Analyze the Request:**\n    *   Output: Valid JSON array.\n    *   Length: Exactly 20 records.\n    *   Content: Realistic synthetic server telemetry records.\n    *   Keys required: \"host\", \"region\", \"cpu_pct",
+        "spec_n": 256,
+        "parity": "[PARITY]  256/256 exact match (0-DIFF PASS)",
+        "spec_text_head": "Thinking Process:\n1.  **Analyze the Request:**\n    *   Output: Valid JSON array.\n    *   Length: Exactly 20 records.\n    *   Content: Realistic synthetic server telemetry records.\n    *   Keys required: \"host\", \"region\", \"cpu_pct\", \"mem_gb\", \"p99_ms\", \"status\", \"alerts\".\n    *   Constraint: Output *"
+      },
+      "3": {
+        "prompt_tokens": 271,
+        "nospec": "[NOSPEC]  256 tokens | 162.0 tok/s | prefill=3076.4 tok/s (ttft=0.088s) | first 16 ids: 90700 8340 25 198 760 1156 6587 310 28125 279 6816 1510 17854 1365 63 310",
+        "nospec_n": 256,
+        "spec": "[HYBRID] 256 tokens | 475.1 tok/s | avg_accept=7.194 | prefill=3243.7 tok/s (ttft=0.084s) | first 16 ids: 90700 8340 25 198 760 1156 6587 310 28125 279 6816 1510 17854 1365 63 310",
+        "spec_preview": "Thinking Process:\nThe user wants to rename the attribute `failures` to `failed_requests` everywhere it's used, including dict keys. Wait, \"including dict keys\" - the dict key is `\"failures\"`. So I need to change the dict key `\"failures\"` to `\"failed_requests\"` as",
+        "spec_n": 256,
+        "parity": "[PARITY]  256/256 exact match (0-DIFF PASS)",
+        "spec_text_head": "Thinking Process:\nThe user wants to rename the attribute `failures` to `failed_requests` everywhere it's used, including dict keys. Wait, \"including dict keys\" - the dict key is `\"failures\"`. So I need to change the dict key `\"failures\"` to `\"failed_requests\"` as well.\n\nLet me re-read: \"Rename the a"
+      }
+    },
+    "profile": {},
+    "header": [
+      "GPU: NVIDIA GeForce RTX 3090 (sm_86, 82 SMs, 23.56 GiB VRAM)",
+      "Loaded dense weights (1.15 GiB raw + 1.86 GiB s8tc_packed + 0.27 GiB DF2-Q4 LM) in 1.29s",
+      "Loaded DFlash2 drafter (159.0 MiB VRAM + 0-VRAM UVA codebooks)",
+      "Loaded PLE IQ4_NL table (10.73 GiB) into zero-copy UVA RAM in 7.95s",
+      "Experts resident: 10240/10240 (100.0% VRAM = 11.28 GiB, UVA RAM = 0.00 GiB, profile=round-robin) loaded in 3.42s",
+      "Ready! max_seq=65536 (BF16 KV, QSA-Top2048 INT8-TC) | VRAM used: 17.46 / 23.56 GiB (6.10 GiB free)",
+      "CUDA Graphs captured (T=1..128 dense+sparse, pf_chunk=2048, commit[1..8], DFlash2+Verify mega, df_vocab=248320)!"
+    ]
+  },
+  "large_agentic_edit_hybrid": {
+    "label": "large_edit_hyb",
+    "wall_s": 28.72,
+    "prompts": {
+      "0": {
+        "prompt_tokens": 2015,
+        "nospec": "[NOSPEC]  1536 tokens | 151.4 tok/s | prefill=5280.5 tok/s (ttft=0.382s) | first 16 ids: 71093 12305 198 464 43424 198 464 2857 198 464 8132 198 464 6673 198 464",
+        "nospec_n": 1536,
+        "spec": "[HYBRID] 1536 tokens | 1042.1 tok/s | avg_accept=52.767 | prefill=5297.0 tok/s (ttft=0.380s) | first 16 ids: 71093 12305 198 464 43424 198 464 2857 198 464 8132 198 464 6673 198 464",
+        "spec_preview": "```python\nimport asyncio\nimport json\nimport logging\nimport math\nimport statistics\nimport time\nfrom collections import deque\nfrom dataclasses import dataclass, field\nfrom typing import Any, Callable, Deque, Dict, List, Optional, Sequence, Tuple\n\nlogger = logging.getLogger(\"monitor_soak.runner",
+        "spec_n": 1536,
+        "parity": "[PARITY]  1536/1536 exact match (0-DIFF PASS)",
+        "spec_text_head": "```python\nimport asyncio\nimport json\nimport logging\nimport math\nimport statistics\nimport time\nfrom collections import deque\nfrom dataclasses import dataclass, field\nfrom typing import Any, Callable, Deque, Dict, List, Optional, Sequence, Tuple\n\nlogger = logging.getLogger(\"monitor_soak.runner\")\n\n\n@da"
+      }
+    },
+    "profile": {},
+    "header": [
+      "GPU: NVIDIA GeForce RTX 3090 (sm_86, 82 SMs, 23.56 GiB VRAM)",
+      "Loaded dense weights (1.15 GiB raw + 1.86 GiB s8tc_packed + 0.27 GiB DF2-Q4 LM) in 1.24s",
+      "Loaded DFlash2 drafter (159.0 MiB VRAM + 0-VRAM UVA codebooks)",
+      "Loaded PLE IQ4_NL table (10.73 GiB) into zero-copy UVA RAM in 7.91s",
+      "Experts resident: 10240/10240 (100.0% VRAM = 11.28 GiB, UVA RAM = 0.00 GiB, profile=round-robin) loaded in 3.31s",
+      "Ready! max_seq=16384 (BF16 KV, QSA-Top2048 INT8-TC) | VRAM used: 16.51 / 23.56 GiB (7.05 GiB free)",
+      "CUDA Graphs captured (T=1..128 dense+sparse, pf_chunk=2048, commit[1..8], DFlash2+Verify mega, df_vocab=248320)!"
+    ]
+  },
+  "needle_64k_bf16": {
+    "label": "needle_64k_bf16",
+    "wall_s": 29.31,
+    "prompts": {
+      "0": {
+        "prompt_tokens": 60026,
+        "spec": "[DFLASH2] 11 tokens | 95.2 tok/s | avg_accept=1.714 | prefill=4923.4 tok/s (ttft=12.192s) | first 16 ids: 22 19 24 17 23 16 18 1892 10457 13 248046",
+        "spec_preview": "7492813 \u2014 confirmed.<|im_end|>",
+        "spec_n": 11,
+        "spec_text_head": "7492813 \u2014 confirmed.<|im_end|>"
+      }
+    },
+    "profile": {},
+    "header": [
+      "GPU: NVIDIA GeForce RTX 3090 (sm_86, 82 SMs, 23.56 GiB VRAM)",
+      "Loaded dense weights (1.15 GiB raw + 1.86 GiB s8tc_packed + 0.27 GiB DF2-Q4 LM) in 1.30s",
+      "Loaded DFlash2 drafter (159.0 MiB VRAM + 0-VRAM UVA codebooks)",
+      "Loaded PLE IQ4_NL table (10.73 GiB) into zero-copy UVA RAM in 8.19s",
+      "Experts resident: 10240/10240 (100.0% VRAM = 11.28 GiB, UVA RAM = 0.00 GiB, profile=round-robin) loaded in 3.60s",
+      "Ready! max_seq=65536 (BF16 KV, QSA-Top2048 INT8-TC) | VRAM used: 17.46 / 23.56 GiB (6.10 GiB free)",
+      "CUDA Graphs captured (T=1..128 dense+sparse, pf_chunk=2048, commit[1..8], DFlash2+Verify mega, df_vocab=248320)!"
+    ],
+    "needle_pass": true
+  },
+  "needle_256k_int8": {
+    "label": "needle_256k_int8",
+    "wall_s": 72.34,
+    "prompts": {
+      "0": {
+        "prompt_tokens": 239976,
+        "spec": "[DFLASH2] 37 tokens | 167.9 tok/s | avg_accept=2.643 | prefill=4304.6 tok/s (ttft=55.749s) | first 16 ids: 760 4581 220 22 46730 22188 5604 1324 364 5606 40937 369 2972 22 19 24",
+        "spec_preview": "The exact 7-digit verification reference number for Project Atlas is **7492813**.\n\nConfirmed: This number is recorded as stated in the benchmark log entry.<|im_end|>",
+        "spec_n": 37,
+        "spec_text_head": "The exact 7-digit verification reference number for Project Atlas is **7492813**.\n\nConfirmed: This number is recorded as stated in the benchmark log entry.<|im_end|>"
+      }
+    },
+    "profile": {},
+    "header": [
+      "GPU: NVIDIA GeForce RTX 3090 (sm_86, 82 SMs, 23.56 GiB VRAM)",
+      "Loaded dense weights (1.15 GiB raw + 1.86 GiB s8tc_packed + 0.27 GiB DF2-Q4 LM) in 1.29s",
+      "Loaded DFlash2 drafter (159.0 MiB VRAM + 0-VRAM UVA codebooks)",
+      "Loaded PLE IQ4_NL table (10.73 GiB) into zero-copy UVA RAM in 8.00s",
+      "Experts resident: 10240/10240 (100.0% VRAM = 11.28 GiB, UVA RAM = 0.00 GiB, profile=round-robin) loaded in 3.11s",
+      "Ready! max_seq=262144 (INT8 KV, QSA-Top2048 INT8-TC) | VRAM used: 18.93 / 23.56 GiB (4.63 GiB free)",
+      "CUDA Graphs captured (T=1..128 dense+sparse, pf_chunk=2048, commit[1..8], DFlash2+Verify mega, df_vocab=248320)!"
+    ],
+    "needle_pass": true
+  },
+  "needle_512k_int8": {
+    "label": "needle_512k_int8",
+    "wall_s": 23.84,
+    "prompts": {
+      "0": {
+        "prompt_tokens": 32768,
+        "spec": "[DFLASH2] 11 tokens | 96.2 tok/s | avg_accept=1.714 | prefill=4430.1 tok/s (ttft=7.397s) | first 16 ids: 22 19 24 17 23 16 18 1892 10457 13 248046",
+        "spec_preview": "7492813 \u2014 confirmed.<|im_end|>",
+        "spec_n": 11,
+        "spec_text_head": "7492813 \u2014 confirmed.<|im_end|>"
+      }
+    },
+    "profile": {},
+    "header": [
+      "GPU: NVIDIA GeForce RTX 3090 (sm_86, 82 SMs, 23.56 GiB VRAM)",
+      "Loaded dense weights (1.15 GiB raw + 1.86 GiB s8tc_packed + 0.27 GiB DF2-Q4 LM) in 1.32s",
+      "Loaded DFlash2 drafter (159.0 MiB VRAM + 0-VRAM UVA codebooks)",
+      "Loaded PLE IQ4_NL table (10.73 GiB) into zero-copy UVA RAM in 7.85s",
+      "Experts resident: 10240/10240 (100.0% VRAM = 11.28 GiB, UVA RAM = 0.00 GiB, profile=round-robin) loaded in 3.23s",
+      "Ready! max_seq=524288 (INT8 KV, QSA-Top2048 INT8-TC) | VRAM used: 21.13 / 23.56 GiB (2.43 GiB free)",
+      "CUDA Graphs captured (T=1..64 dense+sparse, pf_chunk=1024, commit[1..8], DFlash2+Verify mega, df_vocab=248320)!"
+    ],
+    "needle_pass": true
+  },
+  "needle_1m_int4": {
+    "label": "needle_1m_int4",
+    "wall_s": 25.96,
+    "prompts": {
+      "0": {
+        "prompt_tokens": 32768,
+        "spec": "[DFLASH2] 34 tokens | 186.9 tok/s | avg_accept=2.917 | prefill=3849.0 tok/s (ttft=8.513s) | first 16 ids: 22 19 24 17 23 16 18 271 46348 25 279 27502 1433 4202 5134 421",
+        "spec_preview": "7492813\n\nConfirmed: the benchmark log entry states that the verification reference number for Project Atlas is **7492813**.<|im_end|>",
+        "spec_n": 34,
+        "spec_text_head": "7492813\n\nConfirmed: the benchmark log entry states that the verification reference number for Project Atlas is **7492813**.<|im_end|>"
+      }
+    },
+    "profile": {},
+    "header": [
+      "GPU: NVIDIA GeForce RTX 3090 (sm_86, 82 SMs, 23.56 GiB VRAM)",
+      "Loaded dense weights (1.15 GiB raw + 1.86 GiB s8tc_packed + 0.27 GiB DF2-Q4 LM) in 1.28s",
+      "Loaded DFlash2 drafter (159.0 MiB VRAM + 0-VRAM UVA codebooks)",
+      "Loaded PLE IQ4_NL table (10.73 GiB) into zero-copy UVA RAM in 8.37s",
+      "Experts resident: 10240/10240 (100.0% VRAM = 11.28 GiB, UVA RAM = 0.00 GiB, profile=round-robin) loaded in 3.71s",
+      "Ready! max_seq=1048576 (INT4 KV, QSA-Top2048 INT8-TC) | VRAM used: 21.41 / 23.56 GiB (2.15 GiB free)",
+      "CUDA Graphs captured (T=1..64 dense+sparse, pf_chunk=512, commit[1..8], DFlash2+Verify mega, df_vocab=248320)!"
+    ],
+    "needle_pass": true
+  },
+  "cvec_check": {
+    "label": "cvec_check",
+    "wall_s": 18.73,
+    "prompts": {
+      "0": {
+        "prompt_tokens": 25,
+        "nospec": "[NOSPEC]  128 tokens | 161.2 tok/s | prefill=938.8 tok/s (ttft=0.027s) | first 16 ids: 2 561 74196 314 60277 59930 25 2500 42452 14502 310 8919 271 760 17865 314",
+        "nospec_n": 128,
+        "spec": "[DFLASH2] 128 tokens | 203.8 tok/s | avg_accept=2.490 | prefill=1014.5 tok/s (ttft=0.025s) | first 16 ids: 2 561 74196 314 60277 59930 25 2500 42452 14502 310 8919 271 760 17865 314",
+        "spec_preview": "# The Mechanics of Transformer Attention: How Machines Learn to Look\n\nThe landscape of modern artificial intelligence was irrevocably altered in 2017 with the publication of the paper \"Attention Is All You Need.\" This seminal work introduced the Transformer architecture, a neural network design that discarded the recursive recurrence of Long Short",
+        "spec_n": 128,
+        "parity": "[PARITY]  128/128 exact match (0-DIFF PASS)",
+        "spec_text_head": "# The Mechanics of Transformer Attention: How Machines Learn to Look\n\nThe landscape of modern artificial intelligence was irrevocably altered in 2017 with the publication of the paper \"Attention Is All You Need.\" This seminal work introduced the Transformer architecture, a neural network design that"
+      }
+    },
+    "profile": {},
+    "header": [
+      "GPU: NVIDIA GeForce RTX 3090 (sm_86, 82 SMs, 23.56 GiB VRAM)",
+      "Loaded dense weights (1.15 GiB raw + 1.86 GiB s8tc_packed + 0.27 GiB DF2-Q4 LM) in 1.42s",
+      "Loaded DFlash2 drafter (159.0 MiB VRAM + 0-VRAM UVA codebooks)",
+      "Loaded refusal control vector (/root/models/cvec.q4iq, scale=1.00)",
+      "Loaded PLE IQ4_NL table (10.73 GiB) into zero-copy UVA RAM in 8.34s",
+      "Experts resident: 10240/10240 (100.0% VRAM = 11.28 GiB, UVA RAM = 0.00 GiB, profile=round-robin) loaded in 3.43s",
+      "Ready! max_seq=8192 (BF16 KV, QSA-Top2048 INT8-TC) | VRAM used: 16.35 / 23.56 GiB (7.21 GiB free)",
+      "CUDA Graphs captured (T=1..128 dense+sparse, pf_chunk=2048, commit[1..8], DFlash2+Verify mega, df_vocab=248320)!"
+    ]
+  },
+  "sim12gb_check": {
+    "label": "sim12gb_check",
+    "wall_s": 23.04,
+    "prompts": {
+      "0": {
+        "prompt_tokens": 25,
+        "nospec": "[NOSPEC]  128 tokens | 86.1 tok/s | prefill=275.3 tok/s (ttft=0.091s) | first 16 ids: 8160 369 264 4101 11 303 40284 7873 314 279 2972 2114 5607 366 332 11767",
+        "nospec_n": 128,
+        "spec": "[DFLASH2] 128 tokens | 78.7 tok/s | avg_accept=3.225 | prefill=284.1 tok/s (ttft=0.088s) | first 16 ids: 8160 369 264 4101 11 303 40284 7873 314 279 2972 2114 5607 366 332 11767",
+        "spec_preview": "Here is a clean, in-place implementation of the **Quicksort** algorithm in Python. \n\nQuicksort is a \"divide and conquer\" algorithm. It works by selecting a 'pivot' element, partitioning the array into two parts (elements smaller than the pivot and elements larger than the pivot), and then",
+        "spec_n": 128,
+        "parity": "[PARITY]  128/128 exact match (0-DIFF PASS)",
+        "spec_text_head": "Here is a clean, in-place implementation of the **Quicksort** algorithm in Python. \n\nQuicksort is a \"divide and conquer\" algorithm. It works by selecting a 'pivot' element, partitioning the array into two parts (elements smaller than the pivot and elements larger than the pivot), and then recursivel"
+      }
+    },
+    "profile": {},
+    "header": [
+      "GPU: NVIDIA GeForce RTX 3090 (sm_86, 82 SMs, 23.56 GiB VRAM)",
+      "Loaded dense weights (1.78 GiB raw + 0.00 GiB s8tc_packed) in 1.37s",
+      "Loaded DFlash2 drafter (159.0 MiB VRAM + 0-VRAM UVA codebooks)",
+      "Loaded PLE IQ4_NL table (10.73 GiB) into zero-copy UVA RAM in 8.43s",
+      "Experts resident: 7696/10240 (75.2% VRAM = 8.47 GiB, UVA RAM = 2.80 GiB, profile=round-robin) loaded in 5.12s",
+      "Ready! max_seq=65536 (INT8 KV, QSA-Top2048 INT8-TC) | VRAM used: 11.63 / 23.56 GiB (11.93 GiB free)",
+      "CUDA Graphs captured (T=1..8 dense+sparse, pf_chunk=256, commit[1..8], DFlash2+Verify mega, df_vocab=248320)!"
+    ]
+  }
+}

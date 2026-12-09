@@ -1,0 +1,20 @@
+=== qwen4_fast_iq Native sm_89 Ada Verification Summary ===
+Hardware: 1x NVIDIA RTX 2000 Ada Generation (sm_89, 22 SMs, 15.58 GiB usable VRAM, 224 GB/s, 70 W)
+Compiler: nvcc -O3 -std=c++17 --use_fast_math -gencode arch=compute_89,code=sm_89 (0 register spills!)
+Profile:  profiles/expert_profile_q4ep.bin (19,119,040 real routing hits; top-70%=97.96%, top-75%=98.76%)
+
+1. Native 16 GB Full VRAM (max_seq=65536 INT8 KV, 10240/10240 = 100.0% VRAM experts, 14.25 / 15.58 GiB):
+   - Profile: T=1=14.333ms | T=8=24.943ms | DFlash2=4.521ms | DF+Verify=34.256ms | commit=1.192ms
+   - Prose:   69.6 tok/s NoSpec | 65.6 tok/s DFlash2 (2.25x) | 256/256 0-DIFF PASS
+   - Code:    69.6 tok/s NoSpec | 136.6 tok/s DFlash2 (4.72x) | 256/256 0-DIFF PASS
+   - JSON:    69.6 tok/s NoSpec | 131.5 tok/s DFlash2 (4.63x) | 133.3 tok/s Hybrid | 256/256 0-DIFF PASS
+   - Edit:    69.4 tok/s NoSpec | 214.2 tok/s DFlash2 (7.89x) | 220.9 tok/s Hybrid | 212/212 0-DIFF PASS
+
+2. Native sm_89 12 GB VRAM Cap (--force-vram-mb 12288 -> 11.63 GiB VRAM, exact RTX 4070 / 4070 Ti footprint):
+   - 64K INT8 KV (7,885/10,240 = 77.0% VRAM = 8.65 GiB, UVA = 2.63 GiB, embed_tokens UVA):
+     * NoSpec: 52.8–64.1 tok/s | DFlash2: 106.4 Code / 100.8 JSON / 188.9 Edit | 4/4 128/128 0-DIFF PASS
+     * 64K 50%-Depth Needle (64,049 tok): PASS ("7492813") at 60.3 tok/s (prefill 578.7 tok/s)
+   - 128K INT8 KV (7,268/10,240 = 71.0% VRAM = 7.97 GiB, 11.63 GiB total):
+     * NoSpec: 47.0–61.0 tok/s | DFlash2: 98.5 Code / 84.5 JSON / 167.6 Edit | 4/4 128/128 0-DIFF PASS
+   - 256K INT4 KV (7,159/10,240 = 69.9% VRAM = 7.85 GiB, 11.63 GiB total):
+     * NoSpec: 43.8–60.8 tok/s | DFlash2: 98.2 Code / 94.0 JSON / 165.6 Edit | 4/4 128/128 0-DIFF PASS

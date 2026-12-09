@@ -1,0 +1,38 @@
+Loaded /root/models/qwen4_gpu.q4b: 1097 tensors (23.04 GB) to GPU in 16.56s (1.4 GB/s)
+Loaded /root/models/dflash2.q4b: 108 tensors (1.05 GB) to GPU in 0.43s (2.4 GB/s)
+Loaded 128 FP8 PLE shards (20.48 GB) into zero-copy UVA pinned RAM in 17.09s (1.2 GB/s)
+L2 Cache Pinning: pinned 60.0 / 60.0 MiB GDN SSM state in 96.0 MiB L2 (hitRatio=1.00)
+Engine initialized + CUDA Graphs captured! VRAM used: 23.51 / 31.36 GiB (7.84 GiB free)
+
+=== PROFILE TARGET DECODE (B=1, active_experts_L0=8) — L2-warm vs TRUE COLD GDDR7 ===
+  HC (80x):       warm  0.949 ms | COLD  1.221 ms  (684 MB -> 560 GB/s)
+  GDN proj (30x): warm  0.399 ms | COLD  0.807 ms  (1015 MB -> 1258 GB/s)
+  GDN core (30x): warm  0.361 ms | COLD  0.224 ms
+  QSA proj (10x): warm  0.097 ms | COLD  0.205 ms  (273 MB -> 1331 GB/s)
+  QSA attn (10x): warm  0.085 ms
+  MoE route(40x): warm  0.321 ms | COLD  0.248 ms
+  MoE GU   (40x): warm  0.195 ms | COLD  0.317 ms  (378 MB -> 1192 GB/s)
+  MoE Down (40x): warm  0.229 ms | COLD  0.242 ms  (189 MB -> 779 GB/s)
+  Shared   (40x): warm  0.613 ms | COLD  0.536 ms  (252 MB -> 470 GB/s)
+  LM Head  (1x):  COLD  0.606 ms                 (1017 MB -> 1678 GB/s)
+  COLD SUM:             4.492 ms | FULL GRAPH:  3.949 ms (253.2 steps/s)
+
+=== PROFILE TARGET VERIFY (B=8, active_experts_L0=35) — L2-warm vs TRUE COLD GDDR7 ===
+  HC (80x):       warm  0.544 ms | COLD  0.810 ms  (684 MB -> 844 GB/s)
+  GDN proj (30x): warm  0.810 ms | COLD  1.246 ms  (1015 MB -> 814 GB/s)
+  GDN core (30x): warm  0.318 ms | COLD  0.311 ms
+  QSA proj (10x): warm  0.155 ms | COLD  0.254 ms  (273 MB -> 1073 GB/s)
+  QSA attn (10x): warm  0.070 ms
+  MoE route(40x): warm  0.236 ms | COLD  0.264 ms
+  MoE GU   (40x): warm  0.771 ms | COLD  0.751 ms  (1652 MB -> 2199 GB/s)
+  MoE Down (40x): warm  0.824 ms | COLD  0.790 ms  (826 MB -> 1046 GB/s)
+  Shared   (40x): warm  0.381 ms | COLD  0.489 ms  (252 MB -> 515 GB/s)
+  LM Head  (1x):  COLD  0.614 ms                 (1017 MB -> 1656 GB/s)
+  COLD SUM:             5.601 ms | FULL GRAPH:  5.937 ms (168.4 steps/s)
+
+=== PROFILE DFLASH2 CUDA GRAPHS (fp8=1, nvfp4_lm=1, df_vocab=49152, pdl=1, l2pin=1, tgt_lm=BF16) ===
+  ingest_only(5):  0.033 ms
+  commit+rb(5):    0.261 ms
+  draft_block:     0.470 ms (of which lmhead_topk16 = 0.071 ms)
+  MEGA DRAFT+VER:  6.067 ms (164.8 spec steps/s!)
+  MEGA FULL STEP:  6.114 ms (163.6 spec steps/s! — rollback 100% overlapped!)

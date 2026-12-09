@@ -1,0 +1,40 @@
+Building 4 Needle-in-a-Haystack prompts (depth=50%, task=code)...
+  Prompt target=36,000 -> actual=36,000 tokens | needle=7319402
+  Prompt target=41,397 -> actual=41,397 tokens | needle=7433673
+  Prompt target=107,951 -> actual=107,951 tokens | needle=7547944
+  Prompt target=127,251 -> actual=127,251 tokens | needle=7662215
+
+Running: /root/qwen4_engine/qwen4_fast --mode both --prompts-file /tmp/tmpg6l3q2n0.txt --max-new 512 --max-seq 262144 --kv fp8 --quiet --fp4
+
+Loaded /root/models/qwen4_gpu.q4b: 1097 tensors (23.04 GB) to GPU in 4.14s (5.6 GB/s)
+Loaded /root/models/dflash2.q4b: 108 tensors (1.05 GB) to GPU in 0.21s (5.0 GB/s)
+Loaded 128 FP8 PLE shards (20.48 GB) into zero-copy UVA pinned RAM in 27.07s (0.8 GB/s)
+Engine initialized + CUDA Graphs captured! Context=262144 (FP8 KV: 2.54 GiB, QSA-Top2048, pf_C=2688) | VRAM used: 27.88 / 31.36 GiB (3.47 GiB free)
+
+--- [1/4] Context = 36,000 tokens (needle=7319402) ---
+  [NOSPEC]  512 tokens | 313.1 tok/s | prefill=15313.5 tok/s (ttft=2.351s)
+  [DFLASH2] 512 tokens | 844.2 tok/s | avg_accept=4.691 | prefill=15242.3 tok/s (ttft=2.362s)
+
+--- [2/4] Context = 41,397 tokens (needle=7433673) ---
+  [NOSPEC]  512 tokens | 311.8 tok/s | prefill=15222.2 tok/s (ttft=2.720s)
+  [DFLASH2] 512 tokens | 833.2 tok/s | avg_accept=4.613 | prefill=15113.0 tok/s (ttft=2.739s)
+
+--- [3/4] Context = 107,951 tokens (needle=7547944) ---
+  [NOSPEC]  512 tokens | 306.4 tok/s | prefill=14400.7 tok/s (ttft=7.496s)
+  [DFLASH2] 512 tokens | 718.3 tok/s | avg_accept=3.992 | prefill=14368.8 tok/s (ttft=7.513s)
+
+--- [4/4] Context = 127,251 tokens (needle=7662215) ---
+  [NOSPEC]  512 tokens | 307.7 tok/s | prefill=14293.9 tok/s (ttft=8.902s)
+  [DFLASH2] 512 tokens | 814.5 tok/s | avg_accept=4.531 | prefill=14258.6 tok/s (ttft=8.924s)
+
+============================================================================================================
+LONG-CONTEXT SUMMARY (Engine initialized + CUDA Graphs captured! Context=262144 (FP8 KV: 2.54 GiB, QSA-Top2048, pf_C=2688) | VRAM used: 27.88 / 31.36 GiB (3.47 GiB free))
+============================================================================================================
+      Ctx |      Prefill |    TTFT |  NoSpec Dec |  DFlash2 Dec | Accept |   Parity | Needle
+------------------------------------------------------------------------------------------------------------
+   36,000 |  15242.3 t/s |  2.362s |   313.1 t/s |    844.2 t/s |   4.69 |  512/512 |   PASS
+   41,397 |  15113.0 t/s |  2.739s |   311.8 t/s |    833.2 t/s |   4.61 |  512/512 |   PASS
+  107,951 |  14368.8 t/s |  7.513s |   306.4 t/s |    718.3 t/s |   3.99 |  512/512 |   PASS
+  127,251 |  14258.6 t/s |  8.924s |   307.7 t/s |    814.5 t/s |   4.53 |  512/512 |   PASS
+============================================================================================================
+Total benchmark wall time: 89.1s

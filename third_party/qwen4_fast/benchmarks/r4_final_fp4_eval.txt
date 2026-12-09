@@ -1,0 +1,49 @@
+  Loaded /root/models/qwen4_gpu.q4b: 1097 tensors (23.04 GB) to GPU in 5.09s (4.5 GB/s)
+  Loaded /root/models/dflash2.q4b: 108 tensors (1.05 GB) to GPU in 0.17s (6.1 GB/s)
+  Loaded 128 FP8 PLE shards (20.48 GB) into zero-copy UVA pinned RAM in 12.85s (1.6 GB/s)
+  Engine initialized + CUDA Graphs captured! Context=262144 (FP8 KV: 2.54 GiB, pf_C=2688) | VRAM used: 27.77 / 31.36 GiB (3.59 GiB free)
+
+================ PROMPT [code] (40 tokens) ================
+  [NOSPEC]  256 tokens | 377.6 tok/s | prefill=2368.6 tok/s (ttft=0.017s) | first 24 ids: 1005 42835 20538 6330 25 198 262 4071 37 268 20538 4757 318 20682 81491 8672 8 364 8978 35195 13 271 262 64203
+  [DFLASH2] 256 tokens | 1034.3 tok/s | avg_accept=5.039 | prefill=2332.7 tok/s (ttft=0.017s) | first 24 ids: 1005 42835 20538 6330 25 198 262 4071 37 268 20538 4757 318 20682 81491 8672 8 364 8978 35195 13 271 262 64203
+  [HYBRID]  256 tokens | 1076.8 tok/s | avg_accept=5.039 | suffix_hits=3/51 | prefill=2340.9 tok/s (ttft=0.017s) | first 24 ids: 1005 42835 20538 6330 25 198 262 4071 37 268 20538 4757 318 20682 81491 8672 8 364 8978 35195 13 271 262 64203
+
+================ PROMPT [math] (76 tokens) ================
+  [NOSPEC]  256 tokens | 376.4 tok/s | prefill=3789.0 tok/s (ttft=0.020s) | first 24 ids: 271 1206 11290 411 3377 11 567 1902 2605 364 279 2086 24125 2942 321 10724 279 2234 314 1754 5257 8410 310 16140
+  [DFLASH2] 256 tokens | 757.8 tok/s | avg_accept=3.597 | prefill=3774.1 tok/s (ttft=0.020s) | first 24 ids: 271 1206 11290 411 3377 11 567 1902 2605 364 279 2086 24125 2942 321 10724 279 2234 314 1754 5257 8410 310 16140
+  [HYBRID]  256 tokens | 710.8 tok/s | avg_accept=3.377 | suffix_hits=4/77 | prefill=3778.8 tok/s (ttft=0.020s) | first 24 ids: 271 1206 11290 411 3377 11 567 1902 2605 364 279 2086 24125 2942 321 10724 279 2234 314 1754 5257 8410 310 16140
+
+================ PROMPT [reason] (67 tokens) ================
+  [NOSPEC]  256 tokens | 376.7 tok/s | prefill=3499.9 tok/s (ttft=0.019s) | first 24 ids: 8160 369 264 11346 15673 314 279 11461 1881 32449 5068 8884 579 23683 11361 19 321 26690 11361 23 11 321 3069 5861
+  [DFLASH2] 256 tokens | 569.4 tok/s | avg_accept=2.656 | prefill=3415.1 tok/s (ttft=0.020s) | first 24 ids: 8160 369 264 11346 15673 314 279 11461 1881 32449 5068 8884 579 23683 11361 19 321 26690 11361 23 11 321 3069 5861
+  [HYBRID]  256 tokens | 560.0 tok/s | avg_accept=2.602 | suffix_hits=4/98 | prefill=3428.0 tok/s (ttft=0.020s) | first 24 ids: 8160 369 264 11346 15673 314 279 11461 1881 32449 5068 8884 579 23683 11361 19 321 26690 11361 23 11 321 3069 5861
+
+================ PROMPT [edit] (215 tokens) ================
+  [NOSPEC]  256 tokens | 376.2 tok/s | prefill=7938.9 tok/s (ttft=0.027s) | first 24 ids: 1005 42835 20538 6330 25 198 262 4071 37 268 20538 4757 318 20682 81491 8672 8 364 8978 35195 71483 271 262 687
+  [DFLASH2] 256 tokens | 1308.9 tok/s | avg_accept=6.525 | prefill=7651.8 tok/s (ttft=0.028s) | first 24 ids: 1005 42835 20538 6330 25 198 262 4071 37 268 20538 4757 318 20682 81491 8672 8 364 8978 35195 71483 271 262 687
+  [HYBRID]  256 tokens | 1247.6 tok/s | avg_accept=6.070 | suffix_hits=23/43 | prefill=7658.8 tok/s (ttft=0.028s) | first 24 ids: 1005 42835 20538 6330 25 198 262 4071 37 268 20538 4757 318 20682 81491 8672 8 364 8978 35195 71483 271 262 687
+
+================ PROMPT [json] (210 tokens) ================
+  [NOSPEC]  209 tokens | 376.5 tok/s | prefill=7980.7 tok/s (ttft=0.026s) | first 24 ids: 90 198 220 328 2034 763 328 25719 11819 220 16 20 1253 220 17 20 21 5213 17898 76628 1188 23857 39945 288
+  [DFLASH2] 209 tokens | 1034.4 tok/s | avg_accept=4.952 | prefill=7632.3 tok/s (ttft=0.028s) | first 24 ids: 90 198 220 328 2034 763 328 25719 11819 220 16 20 1253 220 17 20 21 5213 17898 76628 1188 23857 39945 288
+  [HYBRID]  209 tokens | 991.1 tok/s | avg_accept=4.727 | suffix_hits=5/44 | prefill=7629.6 tok/s (ttft=0.028s) | first 24 ids: 90 198 220 328 2034 763 328 25719 11819 220 16 20 1253 220 17 20 21 5213 17898 76628 1188 23857 39945 288
+
+[code] PARITY (nospec vs dflash2): 256/256 identical  [100.000% BIT-EXACT!]
+[code] PARITY (dflash2 vs hybrid): 256/256 identical  [100.000% BIT-EXACT!]
+  [code] Output preview: 'class FenwickTree:\n    """Fenwick tree (Binary Indexed Tree) for prefix sums.\n\n    Supports:\n      - point update in O(log n)\n      - prefix sum query in O(log n)\n      - range sum query in O(log n)\n      - find largest index with prefix su'
+
+[math] PARITY (nospec vs dflash2): 256/256 identical  [100.000% BIT-EXACT!]
+[math] PARITY (dflash2 vs hybrid): 256/256 identical  [100.000% BIT-EXACT!]
+  [math] Output preview: '\n\nTo solve this problem, we must account for the different departure times and calculate the position of each train relative to Station A.\n\n**Step 1: Define Variables and Reference Frame**\nLet $t$ be the time in hours elapsed since 9:00 AM.'
+
+[reason] PARITY (nospec vs dflash2): 256/256 identical  [100.000% BIT-EXACT!]
+[reason] PARITY (dflash2 vs hybrid): 256/256 identical  [100.000% BIT-EXACT!]
+  [reason] Output preview: "Here is a detailed explanation of the differences between NVIDIA Blackwell's NVFP4 and MXFP8, and why MoE speculative decoding becomes memory-bandwidth bound.\n\n### 1. NVIDIA Blackwell NVFP4 Micro-Scaling\n\nNVFP4 is a 4-bit floating-point for"
+
+[edit] PARITY (nospec vs dflash2): 256/256 identical  [100.000% BIT-EXACT!]
+[edit] PARITY (dflash2 vs hybrid): 256/256 identical  [100.000% BIT-EXACT!]
+  [edit] Output preview: 'class FenwickTree:\n    """Fenwick tree (Binary Indexed Tree) for prefix sums."""\n\n    def __init__(self, n: int) -> None:\n        self.n = n\n        self.tree = [0] * (n + 1)\n\n    def add(self, index: int, delta: int'
+
+[json] PARITY (nospec vs dflash2): 209/209 identical  [100.000% BIT-EXACT!]
+[json] PARITY (dflash2 vs hybrid): 209/209 identical  [100.000% BIT-EXACT!]
+  [json] Output preview: '{\n  "title": "Apple iPhone 15 Pro 256GB Natural Titanium Unlocked Mint w/ Box & USB-C Cable",\n  "brand": "Apple",\n  "category": "Smartphones",\n  "condition": "Mint",\n  "price_usd": 749,\n'

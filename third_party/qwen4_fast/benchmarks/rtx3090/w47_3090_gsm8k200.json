@@ -1,0 +1,1825 @@
+{
+  "IQ3_3090_W4": {
+    "flags": [
+      "--model",
+      "/root/models/qwen4_iq3xxs.q4iq",
+      "--ple-gguf",
+      "/root/models/ngram/Qwen4-35B-A3B-ngram-IQ4_NL.gguf",
+      "--dflash",
+      "/root/models/dflash2_q4.q4iq",
+      "--max-seq",
+      "8192",
+      "--kv",
+      "bf16"
+    ],
+    "correct": 196,
+    "total": 200,
+    "accuracy": 98.0,
+    "exact_seq_vs_ref": "200/200",
+    "avg_tps": 463.7,
+    "avg_accept": 5.816,
+    "wall_s": 81.8,
+    "details": [
+      {
+        "idx": 0,
+        "gold": "18",
+        "pred": "18",
+        "correct": true,
+        "n_tokens": 74,
+        "tps": 384.3,
+        "avg_accept": 5.0
+      },
+      {
+        "idx": 1,
+        "gold": "3",
+        "pred": "3",
+        "correct": true,
+        "n_tokens": 53,
+        "tps": 525.9,
+        "avg_accept": 6.75
+      },
+      {
+        "idx": 2,
+        "gold": "70000",
+        "pred": "70000",
+        "correct": true,
+        "n_tokens": 159,
+        "tps": 442.5,
+        "avg_accept": 5.517
+      },
+      {
+        "idx": 3,
+        "gold": "540",
+        "pred": "540",
+        "correct": true,
+        "n_tokens": 76,
+        "tps": 471.4,
+        "avg_accept": 5.769
+      },
+      {
+        "idx": 4,
+        "gold": "20",
+        "pred": "20",
+        "correct": true,
+        "n_tokens": 90,
+        "tps": 472.2,
+        "avg_accept": 5.933
+      },
+      {
+        "idx": 5,
+        "gold": "64",
+        "pred": "64",
+        "correct": true,
+        "n_tokens": 134,
+        "tps": 453.3,
+        "avg_accept": 5.542
+      },
+      {
+        "idx": 6,
+        "gold": "260",
+        "pred": "260",
+        "correct": true,
+        "n_tokens": 101,
+        "tps": 540.8,
+        "avg_accept": 6.8
+      },
+      {
+        "idx": 7,
+        "gold": "160",
+        "pred": "160",
+        "correct": true,
+        "n_tokens": 171,
+        "tps": 416.5,
+        "avg_accept": 5.212
+      },
+      {
+        "idx": 8,
+        "gold": "45",
+        "pred": "45",
+        "correct": true,
+        "n_tokens": 188,
+        "tps": 486.4,
+        "avg_accept": 6.032
+      },
+      {
+        "idx": 9,
+        "gold": "460",
+        "pred": "460",
+        "correct": true,
+        "n_tokens": 130,
+        "tps": 499.1,
+        "avg_accept": 6.19
+      },
+      {
+        "idx": 10,
+        "gold": "366",
+        "pred": "366",
+        "correct": true,
+        "n_tokens": 138,
+        "tps": 444.6,
+        "avg_accept": 5.48
+      },
+      {
+        "idx": 11,
+        "gold": "694",
+        "pred": "694",
+        "correct": true,
+        "n_tokens": 96,
+        "tps": 514.7,
+        "avg_accept": 6.467
+      },
+      {
+        "idx": 12,
+        "gold": "13",
+        "pred": "13",
+        "correct": true,
+        "n_tokens": 150,
+        "tps": 356.7,
+        "avg_accept": 4.441
+      },
+      {
+        "idx": 13,
+        "gold": "18",
+        "pred": "18",
+        "correct": true,
+        "n_tokens": 208,
+        "tps": 391.4,
+        "avg_accept": 4.86
+      },
+      {
+        "idx": 14,
+        "gold": "60",
+        "pred": "60",
+        "correct": true,
+        "n_tokens": 120,
+        "tps": 535.1,
+        "avg_accept": 6.611
+      },
+      {
+        "idx": 15,
+        "gold": "125",
+        "pred": "125",
+        "correct": true,
+        "n_tokens": 216,
+        "tps": 392.4,
+        "avg_accept": 4.932
+      },
+      {
+        "idx": 16,
+        "gold": "230",
+        "pred": "230",
+        "correct": true,
+        "n_tokens": 110,
+        "tps": 443.2,
+        "avg_accept": 5.55
+      },
+      {
+        "idx": 17,
+        "gold": "57500",
+        "pred": "57500",
+        "correct": true,
+        "n_tokens": 112,
+        "tps": 500.1,
+        "avg_accept": 6.278
+      },
+      {
+        "idx": 18,
+        "gold": "7",
+        "pred": "7",
+        "correct": true,
+        "n_tokens": 80,
+        "tps": 494.6,
+        "avg_accept": 6.231
+      },
+      {
+        "idx": 19,
+        "gold": "6",
+        "pred": "6",
+        "correct": true,
+        "n_tokens": 175,
+        "tps": 428.6,
+        "avg_accept": 5.333
+      },
+      {
+        "idx": 20,
+        "gold": "15",
+        "pred": "15",
+        "correct": true,
+        "n_tokens": 121,
+        "tps": 406.0,
+        "avg_accept": 5.083
+      },
+      {
+        "idx": 21,
+        "gold": "14",
+        "pred": "14",
+        "correct": true,
+        "n_tokens": 94,
+        "tps": 539.5,
+        "avg_accept": 6.643
+      },
+      {
+        "idx": 22,
+        "gold": "7",
+        "pred": "7",
+        "correct": true,
+        "n_tokens": 92,
+        "tps": 526.2,
+        "avg_accept": 6.643
+      },
+      {
+        "idx": 23,
+        "gold": "8",
+        "pred": "8",
+        "correct": true,
+        "n_tokens": 64,
+        "tps": 367.4,
+        "avg_accept": 4.5
+      },
+      {
+        "idx": 24,
+        "gold": "26",
+        "pred": "26",
+        "correct": true,
+        "n_tokens": 85,
+        "tps": 344.8,
+        "avg_accept": 4.3
+      },
+      {
+        "idx": 25,
+        "gold": "2",
+        "pred": "2",
+        "correct": true,
+        "n_tokens": 149,
+        "tps": 444.1,
+        "avg_accept": 5.556
+      },
+      {
+        "idx": 26,
+        "gold": "243",
+        "pred": "243",
+        "correct": true,
+        "n_tokens": 110,
+        "tps": 518.9,
+        "avg_accept": 6.529
+      },
+      {
+        "idx": 27,
+        "gold": "16",
+        "pred": "16",
+        "correct": true,
+        "n_tokens": 89,
+        "tps": 477.9,
+        "avg_accept": 6.0
+      },
+      {
+        "idx": 28,
+        "gold": "25",
+        "pred": "25",
+        "correct": true,
+        "n_tokens": 75,
+        "tps": 429.6,
+        "avg_accept": 5.357
+      },
+      {
+        "idx": 29,
+        "gold": "104",
+        "pred": "104",
+        "correct": true,
+        "n_tokens": 107,
+        "tps": 504.1,
+        "avg_accept": 6.235
+      },
+      {
+        "idx": 30,
+        "gold": "109",
+        "pred": "111",
+        "correct": false,
+        "n_tokens": 204,
+        "tps": 324.2,
+        "avg_accept": 4.02
+      },
+      {
+        "idx": 31,
+        "gold": "80",
+        "pred": "80",
+        "correct": true,
+        "n_tokens": 117,
+        "tps": 584.3,
+        "avg_accept": 7.25
+      },
+      {
+        "idx": 32,
+        "gold": "35",
+        "pred": "35",
+        "correct": true,
+        "n_tokens": 58,
+        "tps": 465.3,
+        "avg_accept": 5.8
+      },
+      {
+        "idx": 33,
+        "gold": "70",
+        "pred": "70",
+        "correct": true,
+        "n_tokens": 134,
+        "tps": 490.1,
+        "avg_accept": 6.136
+      },
+      {
+        "idx": 34,
+        "gold": "23",
+        "pred": "23",
+        "correct": true,
+        "n_tokens": 96,
+        "tps": 548.5,
+        "avg_accept": 6.929
+      },
+      {
+        "idx": 35,
+        "gold": "9",
+        "pred": "9",
+        "correct": true,
+        "n_tokens": 72,
+        "tps": 521.9,
+        "avg_accept": 6.636
+      },
+      {
+        "idx": 36,
+        "gold": "75",
+        "pred": "75",
+        "correct": true,
+        "n_tokens": 108,
+        "tps": 460.8,
+        "avg_accept": 5.737
+      },
+      {
+        "idx": 37,
+        "gold": "2",
+        "pred": "2",
+        "correct": true,
+        "n_tokens": 201,
+        "tps": 449.1,
+        "avg_accept": 5.611
+      },
+      {
+        "idx": 38,
+        "gold": "10",
+        "pred": "10",
+        "correct": true,
+        "n_tokens": 108,
+        "tps": 482.8,
+        "avg_accept": 6.0
+      },
+      {
+        "idx": 39,
+        "gold": "18",
+        "pred": "18",
+        "correct": true,
+        "n_tokens": 186,
+        "tps": 384.4,
+        "avg_accept": 4.795
+      },
+      {
+        "idx": 40,
+        "gold": "8",
+        "pred": "8",
+        "correct": true,
+        "n_tokens": 78,
+        "tps": 520.5,
+        "avg_accept": 6.583
+      },
+      {
+        "idx": 41,
+        "gold": "200",
+        "pred": "200",
+        "correct": true,
+        "n_tokens": 147,
+        "tps": 347.5,
+        "avg_accept": 4.353
+      },
+      {
+        "idx": 42,
+        "gold": "26",
+        "pred": "26",
+        "correct": true,
+        "n_tokens": 60,
+        "tps": 399.1,
+        "avg_accept": 4.917
+      },
+      {
+        "idx": 43,
+        "gold": "48",
+        "pred": "48",
+        "correct": true,
+        "n_tokens": 154,
+        "tps": 443.7,
+        "avg_accept": 5.536
+      },
+      {
+        "idx": 44,
+        "gold": "20",
+        "pred": "20",
+        "correct": true,
+        "n_tokens": 263,
+        "tps": 458.8,
+        "avg_accept": 5.739
+      },
+      {
+        "idx": 45,
+        "gold": "104",
+        "pred": "104",
+        "correct": true,
+        "n_tokens": 161,
+        "tps": 444.0,
+        "avg_accept": 5.586
+      },
+      {
+        "idx": 46,
+        "gold": "163",
+        "pred": "163",
+        "correct": true,
+        "n_tokens": 124,
+        "tps": 470.8,
+        "avg_accept": 5.905
+      },
+      {
+        "idx": 47,
+        "gold": "800",
+        "pred": "800",
+        "correct": true,
+        "n_tokens": 160,
+        "tps": 534.7,
+        "avg_accept": 6.625
+      },
+      {
+        "idx": 48,
+        "gold": "8",
+        "pred": "8",
+        "correct": true,
+        "n_tokens": 56,
+        "tps": 407.6,
+        "avg_accept": 5.182
+      },
+      {
+        "idx": 49,
+        "gold": "30",
+        "pred": "30",
+        "correct": true,
+        "n_tokens": 79,
+        "tps": 488.0,
+        "avg_accept": 6.0
+      },
+      {
+        "idx": 50,
+        "gold": "294",
+        "pred": "294",
+        "correct": true,
+        "n_tokens": 81,
+        "tps": 465.2,
+        "avg_accept": 5.786
+      },
+      {
+        "idx": 51,
+        "gold": "5",
+        "pred": "5",
+        "correct": true,
+        "n_tokens": 96,
+        "tps": 453.7,
+        "avg_accept": 5.706
+      },
+      {
+        "idx": 52,
+        "gold": "15",
+        "pred": "15",
+        "correct": true,
+        "n_tokens": 107,
+        "tps": 409.4,
+        "avg_accept": 5.048
+      },
+      {
+        "idx": 53,
+        "gold": "40",
+        "pred": "40",
+        "correct": true,
+        "n_tokens": 115,
+        "tps": 538.0,
+        "avg_accept": 6.765
+      },
+      {
+        "idx": 54,
+        "gold": "40",
+        "pred": "40",
+        "correct": true,
+        "n_tokens": 83,
+        "tps": 470.3,
+        "avg_accept": 6.0
+      },
+      {
+        "idx": 55,
+        "gold": "14",
+        "pred": "14",
+        "correct": true,
+        "n_tokens": 75,
+        "tps": 463.5,
+        "avg_accept": 5.846
+      },
+      {
+        "idx": 56,
+        "gold": "3",
+        "pred": "3",
+        "correct": true,
+        "n_tokens": 49,
+        "tps": 356.6,
+        "avg_accept": 4.545
+      },
+      {
+        "idx": 57,
+        "gold": "83",
+        "pred": "83",
+        "correct": true,
+        "n_tokens": 141,
+        "tps": 391.3,
+        "avg_accept": 4.897
+      },
+      {
+        "idx": 58,
+        "gold": "57",
+        "pred": "57",
+        "correct": true,
+        "n_tokens": 128,
+        "tps": 446.3,
+        "avg_accept": 5.609
+      },
+      {
+        "idx": 59,
+        "gold": "187",
+        "pred": "187",
+        "correct": true,
+        "n_tokens": 57,
+        "tps": 414.9,
+        "avg_accept": 5.182
+      },
+      {
+        "idx": 60,
+        "gold": "17",
+        "pred": "17",
+        "correct": true,
+        "n_tokens": 93,
+        "tps": 464.6,
+        "avg_accept": 5.875
+      },
+      {
+        "idx": 61,
+        "gold": "1430",
+        "pred": "1430",
+        "correct": true,
+        "n_tokens": 110,
+        "tps": 517.5,
+        "avg_accept": 6.529
+      },
+      {
+        "idx": 62,
+        "gold": "25000",
+        "pred": "25000",
+        "correct": true,
+        "n_tokens": 140,
+        "tps": 471.7,
+        "avg_accept": 5.875
+      },
+      {
+        "idx": 63,
+        "gold": "1596",
+        "pred": "1596",
+        "correct": true,
+        "n_tokens": 138,
+        "tps": 483.6,
+        "avg_accept": 6.043
+      },
+      {
+        "idx": 64,
+        "gold": "300",
+        "pred": "300",
+        "correct": true,
+        "n_tokens": 104,
+        "tps": 416.0,
+        "avg_accept": 5.25
+      },
+      {
+        "idx": 65,
+        "gold": "36",
+        "pred": "36",
+        "correct": true,
+        "n_tokens": 98,
+        "tps": 492.2,
+        "avg_accept": 6.188
+      },
+      {
+        "idx": 66,
+        "gold": "48",
+        "pred": "48",
+        "correct": true,
+        "n_tokens": 109,
+        "tps": 460.8,
+        "avg_accept": 5.789
+      },
+      {
+        "idx": 67,
+        "gold": "595",
+        "pred": "595",
+        "correct": true,
+        "n_tokens": 102,
+        "tps": 582.6,
+        "avg_accept": 7.357
+      },
+      {
+        "idx": 68,
+        "gold": "36",
+        "pred": "36",
+        "correct": true,
+        "n_tokens": 101,
+        "tps": 539.3,
+        "avg_accept": 6.8
+      },
+      {
+        "idx": 69,
+        "gold": "60",
+        "pred": "60",
+        "correct": true,
+        "n_tokens": 58,
+        "tps": 356.7,
+        "avg_accept": 4.538
+      },
+      {
+        "idx": 70,
+        "gold": "7425",
+        "pred": "7425",
+        "correct": true,
+        "n_tokens": 119,
+        "tps": 436.3,
+        "avg_accept": 5.455
+      },
+      {
+        "idx": 71,
+        "gold": "60",
+        "pred": "60",
+        "correct": true,
+        "n_tokens": 65,
+        "tps": 517.3,
+        "avg_accept": 6.6
+      },
+      {
+        "idx": 72,
+        "gold": "221",
+        "pred": "221",
+        "correct": true,
+        "n_tokens": 69,
+        "tps": 502.8,
+        "avg_accept": 6.364
+      },
+      {
+        "idx": 73,
+        "gold": "255",
+        "pred": "255",
+        "correct": true,
+        "n_tokens": 103,
+        "tps": 461.1,
+        "avg_accept": 5.778
+      },
+      {
+        "idx": 74,
+        "gold": "88",
+        "pred": "88",
+        "correct": true,
+        "n_tokens": 129,
+        "tps": 512.2,
+        "avg_accept": 6.4
+      },
+      {
+        "idx": 75,
+        "gold": "60",
+        "pred": "60",
+        "correct": true,
+        "n_tokens": 160,
+        "tps": 443.8,
+        "avg_accept": 5.483
+      },
+      {
+        "idx": 76,
+        "gold": "5",
+        "pred": "5",
+        "correct": true,
+        "n_tokens": 335,
+        "tps": 425.8,
+        "avg_accept": 5.302
+      },
+      {
+        "idx": 77,
+        "gold": "100",
+        "pred": "100",
+        "correct": true,
+        "n_tokens": 114,
+        "tps": 535.2,
+        "avg_accept": 6.765
+      },
+      {
+        "idx": 78,
+        "gold": "6",
+        "pred": "6",
+        "correct": true,
+        "n_tokens": 114,
+        "tps": 509.6,
+        "avg_accept": 6.389
+      },
+      {
+        "idx": 79,
+        "gold": "70",
+        "pred": "70",
+        "correct": true,
+        "n_tokens": 61,
+        "tps": 407.1,
+        "avg_accept": 5.167
+      },
+      {
+        "idx": 80,
+        "gold": "10",
+        "pred": "10",
+        "correct": true,
+        "n_tokens": 112,
+        "tps": 561.2,
+        "avg_accept": 7.062
+      },
+      {
+        "idx": 81,
+        "gold": "17",
+        "pred": "17",
+        "correct": true,
+        "n_tokens": 103,
+        "tps": 483.0,
+        "avg_accept": 6.0
+      },
+      {
+        "idx": 82,
+        "gold": "623",
+        "pred": "623",
+        "correct": true,
+        "n_tokens": 93,
+        "tps": 530.7,
+        "avg_accept": 6.714
+      },
+      {
+        "idx": 83,
+        "gold": "600",
+        "pred": "600",
+        "correct": true,
+        "n_tokens": 54,
+        "tps": 535.7,
+        "avg_accept": 6.75
+      },
+      {
+        "idx": 84,
+        "gold": "15",
+        "pred": "15",
+        "correct": true,
+        "n_tokens": 113,
+        "tps": 416.0,
+        "avg_accept": 5.091
+      },
+      {
+        "idx": 85,
+        "gold": "44",
+        "pred": "44",
+        "correct": true,
+        "n_tokens": 96,
+        "tps": 335.2,
+        "avg_accept": 4.217
+      },
+      {
+        "idx": 86,
+        "gold": "22",
+        "pred": "22",
+        "correct": true,
+        "n_tokens": 85,
+        "tps": 423.2,
+        "avg_accept": 5.375
+      },
+      {
+        "idx": 87,
+        "gold": "9360",
+        "pred": "7920",
+        "correct": false,
+        "n_tokens": 145,
+        "tps": 403.1,
+        "avg_accept": 5.034
+      },
+      {
+        "idx": 88,
+        "gold": "8000",
+        "pred": "8000",
+        "correct": true,
+        "n_tokens": 64,
+        "tps": 395.0,
+        "avg_accept": 5.0
+      },
+      {
+        "idx": 89,
+        "gold": "24",
+        "pred": "24",
+        "correct": true,
+        "n_tokens": 86,
+        "tps": 406.3,
+        "avg_accept": 5.118
+      },
+      {
+        "idx": 90,
+        "gold": "225",
+        "pred": "225",
+        "correct": true,
+        "n_tokens": 100,
+        "tps": 498.7,
+        "avg_accept": 6.188
+      },
+      {
+        "idx": 91,
+        "gold": "28",
+        "pred": "28",
+        "correct": true,
+        "n_tokens": 94,
+        "tps": 537.3,
+        "avg_accept": 6.786
+      },
+      {
+        "idx": 92,
+        "gold": "4",
+        "pred": "4",
+        "correct": true,
+        "n_tokens": 96,
+        "tps": 548.0,
+        "avg_accept": 6.929
+      },
+      {
+        "idx": 93,
+        "gold": "36",
+        "pred": "36",
+        "correct": true,
+        "n_tokens": 313,
+        "tps": 345.3,
+        "avg_accept": 4.274
+      },
+      {
+        "idx": 94,
+        "gold": "348",
+        "pred": "348",
+        "correct": true,
+        "n_tokens": 113,
+        "tps": 478.8,
+        "avg_accept": 6.0
+      },
+      {
+        "idx": 95,
+        "gold": "40",
+        "pred": "40",
+        "correct": true,
+        "n_tokens": 120,
+        "tps": 565.9,
+        "avg_accept": 7.118
+      },
+      {
+        "idx": 96,
+        "gold": "3",
+        "pred": "3",
+        "correct": true,
+        "n_tokens": 72,
+        "tps": 362.8,
+        "avg_accept": 4.562
+      },
+      {
+        "idx": 97,
+        "gold": "12",
+        "pred": "12",
+        "correct": true,
+        "n_tokens": 126,
+        "tps": 461.3,
+        "avg_accept": 5.727
+      },
+      {
+        "idx": 98,
+        "gold": "5",
+        "pred": "5",
+        "correct": true,
+        "n_tokens": 80,
+        "tps": 455.1,
+        "avg_accept": 5.786
+      },
+      {
+        "idx": 99,
+        "gold": "58",
+        "pred": "58",
+        "correct": true,
+        "n_tokens": 128,
+        "tps": 444.4,
+        "avg_accept": 5.565
+      },
+      {
+        "idx": 100,
+        "gold": "175",
+        "pred": "175",
+        "correct": true,
+        "n_tokens": 145,
+        "tps": 547.8,
+        "avg_accept": 6.952
+      },
+      {
+        "idx": 101,
+        "gold": "6",
+        "pred": "6",
+        "correct": true,
+        "n_tokens": 85,
+        "tps": 481.6,
+        "avg_accept": 6.143
+      },
+      {
+        "idx": 102,
+        "gold": "26",
+        "pred": "26",
+        "correct": true,
+        "n_tokens": 111,
+        "tps": 360.5,
+        "avg_accept": 4.4
+      },
+      {
+        "idx": 103,
+        "gold": "140",
+        "pred": "140",
+        "correct": true,
+        "n_tokens": 88,
+        "tps": 539.8,
+        "avg_accept": 6.692
+      },
+      {
+        "idx": 104,
+        "gold": "500",
+        "pred": "500",
+        "correct": true,
+        "n_tokens": 136,
+        "tps": 517.7,
+        "avg_accept": 6.476
+      },
+      {
+        "idx": 105,
+        "gold": "20",
+        "pred": "20",
+        "correct": true,
+        "n_tokens": 65,
+        "tps": 575.5,
+        "avg_accept": 7.333
+      },
+      {
+        "idx": 106,
+        "gold": "72",
+        "pred": "72",
+        "correct": true,
+        "n_tokens": 271,
+        "tps": 375.9,
+        "avg_accept": 4.69
+      },
+      {
+        "idx": 107,
+        "gold": "3",
+        "pred": "3",
+        "correct": true,
+        "n_tokens": 140,
+        "tps": 431.2,
+        "avg_accept": 5.423
+      },
+      {
+        "idx": 108,
+        "gold": "50",
+        "pred": "50",
+        "correct": true,
+        "n_tokens": 116,
+        "tps": 464.0,
+        "avg_accept": 5.85
+      },
+      {
+        "idx": 109,
+        "gold": "28",
+        "pred": "28",
+        "correct": true,
+        "n_tokens": 102,
+        "tps": 480.7,
+        "avg_accept": 6.059
+      },
+      {
+        "idx": 110,
+        "gold": "45",
+        "pred": "45",
+        "correct": true,
+        "n_tokens": 100,
+        "tps": 468.1,
+        "avg_accept": 5.941
+      },
+      {
+        "idx": 111,
+        "gold": "16",
+        "pred": "16",
+        "correct": true,
+        "n_tokens": 347,
+        "tps": 386.4,
+        "avg_accept": 4.819
+      },
+      {
+        "idx": 112,
+        "gold": "24",
+        "pred": "24",
+        "correct": true,
+        "n_tokens": 68,
+        "tps": 452.0,
+        "avg_accept": 5.583
+      },
+      {
+        "idx": 113,
+        "gold": "25",
+        "pred": "25",
+        "correct": true,
+        "n_tokens": 66,
+        "tps": 479.1,
+        "avg_accept": 6.091
+      },
+      {
+        "idx": 114,
+        "gold": "6",
+        "pred": "6",
+        "correct": true,
+        "n_tokens": 125,
+        "tps": 400.3,
+        "avg_accept": 4.96
+      },
+      {
+        "idx": 115,
+        "gold": "90",
+        "pred": "90",
+        "correct": true,
+        "n_tokens": 394,
+        "tps": 403.2,
+        "avg_accept": 5.064
+      },
+      {
+        "idx": 116,
+        "gold": "42",
+        "pred": "42",
+        "correct": true,
+        "n_tokens": 84,
+        "tps": 482.1,
+        "avg_accept": 6.071
+      },
+      {
+        "idx": 117,
+        "gold": "360",
+        "pred": "360",
+        "correct": true,
+        "n_tokens": 67,
+        "tps": 416.1,
+        "avg_accept": 5.231
+      },
+      {
+        "idx": 118,
+        "gold": "4",
+        "pred": "4",
+        "correct": true,
+        "n_tokens": 87,
+        "tps": 531.8,
+        "avg_accept": 6.769
+      },
+      {
+        "idx": 119,
+        "gold": "95200",
+        "pred": "43076.9",
+        "correct": false,
+        "n_tokens": 512,
+        "tps": 336.7,
+        "avg_accept": 4.281
+      },
+      {
+        "idx": 120,
+        "gold": "240",
+        "pred": "240",
+        "correct": true,
+        "n_tokens": 85,
+        "tps": 487.4,
+        "avg_accept": 6.143
+      },
+      {
+        "idx": 121,
+        "gold": "27",
+        "pred": "27",
+        "correct": true,
+        "n_tokens": 92,
+        "tps": 523.7,
+        "avg_accept": 6.643
+      },
+      {
+        "idx": 122,
+        "gold": "48",
+        "pred": "48",
+        "correct": true,
+        "n_tokens": 118,
+        "tps": 452.1,
+        "avg_accept": 5.667
+      },
+      {
+        "idx": 123,
+        "gold": "50",
+        "pred": "50",
+        "correct": true,
+        "n_tokens": 85,
+        "tps": 524.8,
+        "avg_accept": 6.615
+      },
+      {
+        "idx": 124,
+        "gold": "10",
+        "pred": "10",
+        "correct": true,
+        "n_tokens": 91,
+        "tps": 385.2,
+        "avg_accept": 4.737
+      },
+      {
+        "idx": 125,
+        "gold": "10",
+        "pred": "10",
+        "correct": true,
+        "n_tokens": 111,
+        "tps": 307.8,
+        "avg_accept": 3.793
+      },
+      {
+        "idx": 126,
+        "gold": "82",
+        "pred": "82",
+        "correct": true,
+        "n_tokens": 59,
+        "tps": 584.1,
+        "avg_accept": 7.5
+      },
+      {
+        "idx": 127,
+        "gold": "120",
+        "pred": "120",
+        "correct": true,
+        "n_tokens": 74,
+        "tps": 586.6,
+        "avg_accept": 7.5
+      },
+      {
+        "idx": 128,
+        "gold": "880",
+        "pred": "880",
+        "correct": true,
+        "n_tokens": 145,
+        "tps": 482.6,
+        "avg_accept": 6.083
+      },
+      {
+        "idx": 129,
+        "gold": "10000",
+        "pred": "10000",
+        "correct": true,
+        "n_tokens": 260,
+        "tps": 394.2,
+        "avg_accept": 4.887
+      },
+      {
+        "idx": 130,
+        "gold": "30",
+        "pred": "30",
+        "correct": true,
+        "n_tokens": 93,
+        "tps": 493.9,
+        "avg_accept": 6.133
+      },
+      {
+        "idx": 131,
+        "gold": "940",
+        "pred": "940",
+        "correct": true,
+        "n_tokens": 63,
+        "tps": 559.8,
+        "avg_accept": 6.889
+      },
+      {
+        "idx": 132,
+        "gold": "60",
+        "pred": "60",
+        "correct": true,
+        "n_tokens": 102,
+        "tps": 390.0,
+        "avg_accept": 4.81
+      },
+      {
+        "idx": 133,
+        "gold": "13",
+        "pred": "13",
+        "correct": true,
+        "n_tokens": 79,
+        "tps": 573.5,
+        "avg_accept": 7.273
+      },
+      {
+        "idx": 134,
+        "gold": "720",
+        "pred": "720",
+        "correct": true,
+        "n_tokens": 84,
+        "tps": 519.2,
+        "avg_accept": 6.538
+      },
+      {
+        "idx": 135,
+        "gold": "40",
+        "pred": "40",
+        "correct": true,
+        "n_tokens": 79,
+        "tps": 484.0,
+        "avg_accept": 6.154
+      },
+      {
+        "idx": 136,
+        "gold": "6",
+        "pred": "6",
+        "correct": true,
+        "n_tokens": 63,
+        "tps": 457.3,
+        "avg_accept": 5.727
+      },
+      {
+        "idx": 137,
+        "gold": "29",
+        "pred": "29",
+        "correct": true,
+        "n_tokens": 205,
+        "tps": 497.2,
+        "avg_accept": 6.242
+      },
+      {
+        "idx": 138,
+        "gold": "105",
+        "pred": "105",
+        "correct": true,
+        "n_tokens": 129,
+        "tps": 467.0,
+        "avg_accept": 5.909
+      },
+      {
+        "idx": 139,
+        "gold": "70",
+        "pred": "70",
+        "correct": true,
+        "n_tokens": 75,
+        "tps": 430.6,
+        "avg_accept": 5.286
+      },
+      {
+        "idx": 140,
+        "gold": "20",
+        "pred": "20",
+        "correct": true,
+        "n_tokens": 62,
+        "tps": 451.5,
+        "avg_accept": 5.545
+      },
+      {
+        "idx": 141,
+        "gold": "400",
+        "pred": "400",
+        "correct": true,
+        "n_tokens": 114,
+        "tps": 417.7,
+        "avg_accept": 5.136
+      },
+      {
+        "idx": 142,
+        "gold": "140",
+        "pred": "140",
+        "correct": true,
+        "n_tokens": 83,
+        "tps": 415.7,
+        "avg_accept": 5.25
+      },
+      {
+        "idx": 143,
+        "gold": "16",
+        "pred": "16",
+        "correct": true,
+        "n_tokens": 173,
+        "tps": 410.0,
+        "avg_accept": 5.088
+      },
+      {
+        "idx": 144,
+        "gold": "20",
+        "pred": "20",
+        "correct": true,
+        "n_tokens": 116,
+        "tps": 463.0,
+        "avg_accept": 5.85
+      },
+      {
+        "idx": 145,
+        "gold": "4000",
+        "pred": "4000",
+        "correct": true,
+        "n_tokens": 108,
+        "tps": 413.0,
+        "avg_accept": 5.19
+      },
+      {
+        "idx": 146,
+        "gold": "2125",
+        "pred": "2125",
+        "correct": true,
+        "n_tokens": 101,
+        "tps": 574.3,
+        "avg_accept": 7.286
+      },
+      {
+        "idx": 147,
+        "gold": "75",
+        "pred": "75",
+        "correct": true,
+        "n_tokens": 184,
+        "tps": 387.6,
+        "avg_accept": 4.868
+      },
+      {
+        "idx": 148,
+        "gold": "30",
+        "pred": "30",
+        "correct": true,
+        "n_tokens": 76,
+        "tps": 405.9,
+        "avg_accept": 5.133
+      },
+      {
+        "idx": 149,
+        "gold": "16",
+        "pred": "16",
+        "correct": true,
+        "n_tokens": 74,
+        "tps": 536.0,
+        "avg_accept": 6.818
+      },
+      {
+        "idx": 150,
+        "gold": "4",
+        "pred": "4",
+        "correct": true,
+        "n_tokens": 178,
+        "tps": 396.2,
+        "avg_accept": 4.972
+      },
+      {
+        "idx": 151,
+        "gold": "5",
+        "pred": "5",
+        "correct": true,
+        "n_tokens": 110,
+        "tps": 463.0,
+        "avg_accept": 5.842
+      },
+      {
+        "idx": 152,
+        "gold": "4",
+        "pred": "4",
+        "correct": true,
+        "n_tokens": 77,
+        "tps": 561.8,
+        "avg_accept": 7.091
+      },
+      {
+        "idx": 153,
+        "gold": "48",
+        "pred": "48",
+        "correct": true,
+        "n_tokens": 201,
+        "tps": 366.2,
+        "avg_accept": 4.568
+      },
+      {
+        "idx": 154,
+        "gold": "272",
+        "pred": "272",
+        "correct": true,
+        "n_tokens": 114,
+        "tps": 459.7,
+        "avg_accept": 5.65
+      },
+      {
+        "idx": 155,
+        "gold": "280",
+        "pred": "280",
+        "correct": true,
+        "n_tokens": 341,
+        "tps": 452.4,
+        "avg_accept": 5.7
+      },
+      {
+        "idx": 156,
+        "gold": "1400",
+        "pred": "1400",
+        "correct": true,
+        "n_tokens": 80,
+        "tps": 426.4,
+        "avg_accept": 5.4
+      },
+      {
+        "idx": 157,
+        "gold": "80",
+        "pred": "80",
+        "correct": true,
+        "n_tokens": 257,
+        "tps": 446.5,
+        "avg_accept": 5.609
+      },
+      {
+        "idx": 158,
+        "gold": "34",
+        "pred": "34",
+        "correct": true,
+        "n_tokens": 78,
+        "tps": 520.2,
+        "avg_accept": 6.583
+      },
+      {
+        "idx": 159,
+        "gold": "15",
+        "pred": "15",
+        "correct": true,
+        "n_tokens": 104,
+        "tps": 417.7,
+        "avg_accept": 5.25
+      },
+      {
+        "idx": 160,
+        "gold": "16",
+        "pred": "16",
+        "correct": true,
+        "n_tokens": 64,
+        "tps": 561.9,
+        "avg_accept": 7.222
+      },
+      {
+        "idx": 161,
+        "gold": "32",
+        "pred": "32",
+        "correct": true,
+        "n_tokens": 142,
+        "tps": 537.9,
+        "avg_accept": 6.81
+      },
+      {
+        "idx": 162,
+        "gold": "92",
+        "pred": "92",
+        "correct": true,
+        "n_tokens": 228,
+        "tps": 375.3,
+        "avg_accept": 4.673
+      },
+      {
+        "idx": 163,
+        "gold": "50",
+        "pred": "54",
+        "correct": false,
+        "n_tokens": 149,
+        "tps": 499.0,
+        "avg_accept": 6.25
+      },
+      {
+        "idx": 164,
+        "gold": "15",
+        "pred": "15",
+        "correct": true,
+        "n_tokens": 109,
+        "tps": 396.8,
+        "avg_accept": 5.0
+      },
+      {
+        "idx": 165,
+        "gold": "77",
+        "pred": "77",
+        "correct": true,
+        "n_tokens": 247,
+        "tps": 402.6,
+        "avg_accept": 5.061
+      },
+      {
+        "idx": 166,
+        "gold": "5",
+        "pred": "5",
+        "correct": true,
+        "n_tokens": 68,
+        "tps": 449.9,
+        "avg_accept": 5.75
+      },
+      {
+        "idx": 167,
+        "gold": "16",
+        "pred": "16",
+        "correct": true,
+        "n_tokens": 177,
+        "tps": 458.2,
+        "avg_accept": 5.742
+      },
+      {
+        "idx": 168,
+        "gold": "18",
+        "pred": "18",
+        "correct": true,
+        "n_tokens": 64,
+        "tps": 466.5,
+        "avg_accept": 5.909
+      },
+      {
+        "idx": 169,
+        "gold": "120",
+        "pred": "120",
+        "correct": true,
+        "n_tokens": 95,
+        "tps": 477.2,
+        "avg_accept": 5.875
+      },
+      {
+        "idx": 170,
+        "gold": "150",
+        "pred": "150",
+        "correct": true,
+        "n_tokens": 105,
+        "tps": 557.8,
+        "avg_accept": 7.067
+      },
+      {
+        "idx": 171,
+        "gold": "1210",
+        "pred": "1210",
+        "correct": true,
+        "n_tokens": 100,
+        "tps": 567.3,
+        "avg_accept": 7.071
+      },
+      {
+        "idx": 172,
+        "gold": "51",
+        "pred": "51",
+        "correct": true,
+        "n_tokens": 221,
+        "tps": 378.0,
+        "avg_accept": 4.723
+      },
+      {
+        "idx": 173,
+        "gold": "18000",
+        "pred": "18000",
+        "correct": true,
+        "n_tokens": 111,
+        "tps": 494.4,
+        "avg_accept": 6.222
+      },
+      {
+        "idx": 174,
+        "gold": "95",
+        "pred": "95",
+        "correct": true,
+        "n_tokens": 110,
+        "tps": 582.4,
+        "avg_accept": 7.267
+      },
+      {
+        "idx": 175,
+        "gold": "15",
+        "pred": "15",
+        "correct": true,
+        "n_tokens": 132,
+        "tps": 505.4,
+        "avg_accept": 6.238
+      },
+      {
+        "idx": 176,
+        "gold": "100",
+        "pred": "100",
+        "correct": true,
+        "n_tokens": 68,
+        "tps": 418.9,
+        "avg_accept": 5.308
+      },
+      {
+        "idx": 177,
+        "gold": "350",
+        "pred": "350",
+        "correct": true,
+        "n_tokens": 197,
+        "tps": 506.8,
+        "avg_accept": 6.387
+      },
+      {
+        "idx": 178,
+        "gold": "122",
+        "pred": "122",
+        "correct": true,
+        "n_tokens": 110,
+        "tps": 489.5,
+        "avg_accept": 6.167
+      },
+      {
+        "idx": 179,
+        "gold": "130",
+        "pred": "130",
+        "correct": true,
+        "n_tokens": 82,
+        "tps": 505.8,
+        "avg_accept": 6.308
+      },
+      {
+        "idx": 180,
+        "gold": "20",
+        "pred": "20",
+        "correct": true,
+        "n_tokens": 81,
+        "tps": 433.5,
+        "avg_accept": 5.467
+      },
+      {
+        "idx": 181,
+        "gold": "160",
+        "pred": "160",
+        "correct": true,
+        "n_tokens": 111,
+        "tps": 443.6,
+        "avg_accept": 5.6
+      },
+      {
+        "idx": 182,
+        "gold": "23",
+        "pred": "23",
+        "correct": true,
+        "n_tokens": 137,
+        "tps": 459.6,
+        "avg_accept": 5.75
+      },
+      {
+        "idx": 183,
+        "gold": "2",
+        "pred": "2",
+        "correct": true,
+        "n_tokens": 168,
+        "tps": 532.6,
+        "avg_accept": 6.72
+      },
+      {
+        "idx": 184,
+        "gold": "25",
+        "pred": "25",
+        "correct": true,
+        "n_tokens": 164,
+        "tps": 457.4,
+        "avg_accept": 5.69
+      },
+      {
+        "idx": 185,
+        "gold": "30",
+        "pred": "30",
+        "correct": true,
+        "n_tokens": 69,
+        "tps": 497.3,
+        "avg_accept": 6.273
+      },
+      {
+        "idx": 186,
+        "gold": "5",
+        "pred": "5",
+        "correct": true,
+        "n_tokens": 151,
+        "tps": 479.5,
+        "avg_accept": 6.0
+      },
+      {
+        "idx": 187,
+        "gold": "106",
+        "pred": "106",
+        "correct": true,
+        "n_tokens": 164,
+        "tps": 379.1,
+        "avg_accept": 4.714
+      },
+      {
+        "idx": 188,
+        "gold": "50",
+        "pred": "50",
+        "correct": true,
+        "n_tokens": 100,
+        "tps": 499.4,
+        "avg_accept": 6.188
+      },
+      {
+        "idx": 189,
+        "gold": "34",
+        "pred": "34",
+        "correct": true,
+        "n_tokens": 155,
+        "tps": 591.5,
+        "avg_accept": 7.333
+      },
+      {
+        "idx": 190,
+        "gold": "360",
+        "pred": "360",
+        "correct": true,
+        "n_tokens": 65,
+        "tps": 472.6,
+        "avg_accept": 6.0
+      },
+      {
+        "idx": 191,
+        "gold": "5",
+        "pred": "5",
+        "correct": true,
+        "n_tokens": 75,
+        "tps": 499.8,
+        "avg_accept": 6.167
+      },
+      {
+        "idx": 192,
+        "gold": "91",
+        "pred": "91",
+        "correct": true,
+        "n_tokens": 159,
+        "tps": 438.5,
+        "avg_accept": 5.517
+      },
+      {
+        "idx": 193,
+        "gold": "24",
+        "pred": "24",
+        "correct": true,
+        "n_tokens": 152,
+        "tps": 434.0,
+        "avg_accept": 5.464
+      },
+      {
+        "idx": 194,
+        "gold": "10",
+        "pred": "10",
+        "correct": true,
+        "n_tokens": 62,
+        "tps": 384.7,
+        "avg_accept": 4.846
+      },
+      {
+        "idx": 195,
+        "gold": "12",
+        "pred": "12",
+        "correct": true,
+        "n_tokens": 70,
+        "tps": 401.5,
+        "avg_accept": 5.071
+      },
+      {
+        "idx": 196,
+        "gold": "120",
+        "pred": "120",
+        "correct": true,
+        "n_tokens": 61,
+        "tps": 405.1,
+        "avg_accept": 5.0
+      },
+      {
+        "idx": 197,
+        "gold": "6277",
+        "pred": "6277",
+        "correct": true,
+        "n_tokens": 98,
+        "tps": 522.6,
+        "avg_accept": 6.6
+      },
+      {
+        "idx": 198,
+        "gold": "320",
+        "pred": "320",
+        "correct": true,
+        "n_tokens": 146,
+        "tps": 416.8,
+        "avg_accept": 5.179
+      },
+      {
+        "idx": 199,
+        "gold": "7500",
+        "pred": "7500",
+        "correct": true,
+        "n_tokens": 158,
+        "tps": 523.4,
+        "avg_accept": 6.625
+      }
+    ]
+  }
+}

@@ -1,0 +1,3 @@
+=== HumanEval-164 Summary (max_new=512, greedy) ===
+  FP4_TURBO   : pass@1=150/164 (91.46%) | exact_vs_ref=164/164 | avg_tps=1480.9 | avg_accept=7.128 | wall=51.3s
+  FP6_EXACT   : pass@1=155/164 (94.51%) | exact_vs_ref=59/164  | avg_tps=1354.9 | avg_accept=7.005 | wall=46.3s

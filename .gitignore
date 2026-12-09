@@ -65,3 +65,14 @@ build-vision.bat
 /data/hy4-cpu-lane.txt
 /data/hy4-cpu-lane.txt.new
 /data/vram-room.json
+
+# Local reference clone (ggml-org/llama.cpp tag b12590) - not part of the build, see docs/QWEN4-STRATA-NOTES.md
+/third_party/llama.cpp-b12590/
+
+# qwen4_fast (vendored snapshot, see its README): binary and packed weights are local build products
+/third_party/qwen4_fast/qwen4_fast_iq
+/third_party/qwen4_fast/qwen4_fast
+/third_party/qwen4_fast/*.q4iq
+/third_party/qwen4_fast/*.q4b
+/third_party/qwen4_fast/*.gguf
+/third_party/qwen4_fast/*.safetensors

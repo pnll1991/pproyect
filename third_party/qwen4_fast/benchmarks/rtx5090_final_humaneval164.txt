@@ -1,0 +1,4 @@
+=== HumanEval-164 Summary (max_new=512, greedy) ===
+  REF         : pass@1=152/164 (92.68%) | exact_vs_ref=164/164 | avg_tps=1197.0 | avg_accept=7.040 | wall=51.4s
+  FLAGSHIP    : pass@1=152/164 (92.68%) | exact_vs_ref=99/164  | avg_tps=1240.5 | avg_accept=7.014 | wall=48.2s
+  FAST4       : pass@1=150/164 (91.46%) | exact_vs_ref=90/164  | avg_tps=1275.5 | avg_accept=7.015 | wall=47.4s

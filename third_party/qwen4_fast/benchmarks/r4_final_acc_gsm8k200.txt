@@ -1,0 +1,3 @@
+=== GSM8K-200 Summary (max_new=512, greedy) ===
+  FP4_TURBO   : acc=196/200 (98.00%) | exact_vs_ref=200/200 | avg_tps=1122.9 | avg_accept=5.376 | wall=54.7s
+  FP6_EXACT   : acc=197/200 (98.50%) | exact_vs_ref=4/200   | avg_tps=1069.4 | avg_accept=5.493 | wall=53.8s

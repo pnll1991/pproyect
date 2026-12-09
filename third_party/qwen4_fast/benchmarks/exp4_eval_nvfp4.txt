@@ -1,0 +1,39 @@
+  Loaded /root/models/qwen4_gpu.q4b: 1097 tensors (23.04 GB) to GPU in 2.94s (7.8 GB/s)
+  Loaded /root/models/dflash2.q4b: 108 tensors (1.05 GB) to GPU in 0.15s (7.0 GB/s)
+  Loaded 128 FP8 PLE shards (20.48 GB) into zero-copy UVA pinned RAM in 4.29s (4.8 GB/s)
+  Engine initialized + CUDA Graphs captured! VRAM used: 24.32 / 31.36 GiB (7.04 GiB free)
+
+================ PROMPT [code] (40 tokens) ================
+  [NOSPEC]  256 tokens | 317.9 tok/s | first 24 ids: 1005 42835 20538 6330 25 198 262 4071 37 268 20538 4757 318 20682 81491 8672 8 12250 1406 8570 11 198 262 8978
+  [DFLASH2] 256 tokens | 773.0 tok/s | avg_accept=4.129 | first 24 ids: 1005 42835 20538 6330 25 198 262 4071 37 268 20538 4757 318 20682 81491 8672 8 12250 1406 8570 11 198 262 8978
+
+================ PROMPT [math] (76 tokens) ================
+  [NOSPEC]  256 tokens | 314.3 tok/s | first 24 ids: 271 1206 11290 411 3377 11 567 1902 2605 364 279 2086 24125 2942 321 10724 279 2234 1332 279 1330 26791 77019 13
+  [DFLASH2] 256 tokens | 694.7 tok/s | avg_accept=3.809 | first 24 ids: 271 1206 11290 411 3377 11 567 1902 2605 364 279 2086 24125 2942 321 10724 279 2234 1332 279 1330 26791 77019 13
+
+================ PROMPT [reason] (67 tokens) ================
+  [NOSPEC]  256 tokens | 315.2 tok/s | first 24 ids: 8160 369 264 11346 15673 314 279 11461 1881 32449 5068 8884 23683 11361 19 321 26690 11361 23 7752 59802 286 11 321
+  [DFLASH2] 256 tokens | 533.9 tok/s | avg_accept=2.876 | first 24 ids: 8160 369 264 11346 15673 314 279 11461 1881 32449 5068 8884 23683 11361 19 321 26690 11361 23 7752 59802 286 11 321
+
+================ PROMPT [edit] (215 tokens) ================
+  [NOSPEC]  256 tokens | 300.8 tok/s | first 24 ids: 1005 42835 20538 6330 25 198 262 4071 37 268 20538 4757 318 20682 81491 8672 8 364 8978 35195 71483 271 262 687
+  [DFLASH2] 256 tokens | 1219.6 tok/s | avg_accept=7.083 | first 24 ids: 1005 42835 20538 6330 25 198 262 4071 37 268 20538 4757 318 20682 81491 8672 8 364 8978 35195 71483 271 262 687
+
+================ PROMPT [json] (210 tokens) ================
+  [NOSPEC]  256 tokens | 301.1 tok/s | first 24 ids: 90 198 220 328 2034 763 328 25719 11819 220 16 20 1253 220 17 20 21 5213 17898 76628 1188 23857 39945 288
+  [DFLASH2] 256 tokens | 819.8 tok/s | avg_accept=4.815 | first 24 ids: 90 198 220 328 2034 763 328 25719 11819 220 16 20 1253 220 17 20 21 5213 17898 76628 1188 23857 39945 288
+
+[code] PARITY (nospec vs dflash2): 256/256 identical  [100.000% BIT-EXACT!]
+  [code] Output preview: 'class FenwickTree:\n    """Fenwick tree (Binary Indexed Tree) supporting point updates,\n    prefix sums, range sums, and k-th element search via binary lifting.\n\n    Indices are 1-based internally; the public API accepts 1-based positions.\n '
+
+[math] PARITY (nospec vs dflash2): 256/256 identical  [100.000% BIT-EXACT!]
+  [math] Output preview: '\n\nTo solve this problem, we must account for the different departure times and calculate the position where the two trains converge.\n\n**Step 1: Analyze the Head Start**\nTrain A departs at 9:00 AM, while Train B departs at 9:30 AM. We first '
+
+[reason] PARITY (nospec vs dflash2): 256/256 identical  [100.000% BIT-EXACT!]
+  [reason] Output preview: "Here is a detailed explanation of the differences between NVIDIA Blackwell NVFP4 and MXFP8 micro-scaling, and why MoE speculative decoding becomes memory-bandwidth bound.\n\n### 1. NVIDIA Blackwell NVFP4 Micro-scaling\n\nNVIDIA Blackwell's NVFP"
+
+[edit] PARITY (nospec vs dflash2): 256/256 identical  [100.000% BIT-EXACT!]
+  [edit] Output preview: 'class FenwickTree:\n    """Fenwick tree (Binary Indexed Tree) for prefix sums."""\n\n    def __init__(self, n: int) -> None:\n        self.n = n\n        self.tree = [0] * (n + 1)\n\n    def add(self, index: int, delta: int'
+
+[json] PARITY (nospec vs dflash2): 256/256 identical  [100.000% BIT-EXACT!]
+  [json] Output preview: '{\n  "title": "Apple iPhone 15 Pro 256GB Natural Titanium Unlocked Mint w/ Box & USB-C Cable",\n  "brand": "Apple",\n  "category": "Smartphones",\n  "condition": "Mint",\n  "price_usd": 749,\n'

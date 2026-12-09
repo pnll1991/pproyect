@@ -1,0 +1,37 @@
+Loaded /root/models/qwen4_gpu.q4b: 1097 tensors (23.04 GB) to GPU in 16.42s (1.4 GB/s)
+Loaded /root/models/dflash2.q4b: 108 tensors (1.05 GB) to GPU in 0.40s (2.6 GB/s)
+Loaded 128 FP8 PLE shards (20.48 GB) into zero-copy UVA pinned RAM in 16.15s (1.3 GB/s)
+Engine initialized + CUDA Graphs captured! VRAM used: 23.50 / 31.36 GiB (7.86 GiB free)
+
+=== PROFILE TARGET DECODE (B=1, active_experts_L0=8) — L2-warm vs TRUE COLD GDDR7 ===
+  HC (80x):       warm  0.934 ms | COLD  0.833 ms  (684 MB -> 821 GB/s)
+  GDN proj (30x): warm  0.368 ms | COLD  0.788 ms  (1015 MB -> 1288 GB/s)
+  GDN core (30x): warm  0.364 ms | COLD  0.306 ms
+  QSA proj (10x): warm  0.096 ms | COLD  0.201 ms  (273 MB -> 1361 GB/s)
+  QSA attn (10x): warm  0.085 ms
+  MoE route(40x): warm  0.317 ms | COLD  0.288 ms
+  MoE GU   (40x): warm  0.189 ms | COLD  0.313 ms  (378 MB -> 1205 GB/s)
+  MoE Down (40x): warm  0.329 ms | COLD  0.205 ms  (189 MB -> 919 GB/s)
+  Shared   (40x): warm  0.633 ms | COLD  0.497 ms  (252 MB -> 507 GB/s)
+  LM Head  (1x):  COLD  0.183 ms                 (286 MB -> 1565 GB/s)
+  COLD SUM:             3.699 ms | FULL GRAPH:  3.429 ms (291.6 steps/s)
+
+=== PROFILE TARGET VERIFY (B=8, active_experts_L0=37) — L2-warm vs TRUE COLD GDDR7 ===
+  HC (80x):       warm  1.001 ms | COLD  0.834 ms  (684 MB -> 820 GB/s)
+  GDN proj (30x): warm  0.775 ms | COLD  1.596 ms  (1015 MB -> 636 GB/s)
+  GDN core (30x): warm  0.412 ms | COLD  0.311 ms
+  QSA proj (10x): warm  0.211 ms | COLD  0.249 ms  (273 MB -> 1094 GB/s)
+  QSA attn (10x): warm  0.082 ms
+  MoE route(40x): warm  0.246 ms | COLD  0.312 ms
+  MoE GU   (40x): warm  0.692 ms | COLD  0.738 ms  (1746 MB -> 2365 GB/s)
+  MoE Down (40x): warm  0.634 ms | COLD  0.576 ms  (873 MB -> 1517 GB/s)
+  Shared   (40x): warm  0.356 ms | COLD  0.490 ms  (252 MB -> 515 GB/s)
+  LM Head  (1x):  COLD  0.182 ms                 (286 MB -> 1571 GB/s)
+  COLD SUM:             5.370 ms | FULL GRAPH:  5.379 ms (185.9 steps/s)
+
+=== PROFILE DFLASH2 CUDA GRAPHS (fp8=1, nvfp4_lm=1, df_vocab=49152, pdl=1, l2pin=0, tgt_lm=NVFP4) ===
+  ingest_only(5):  0.034 ms
+  commit+rb(5):    0.256 ms
+  draft_block:     0.437 ms (of which lmhead_topk16 = 0.050 ms)
+  MEGA DRAFT+VER:  5.714 ms (175.0 spec steps/s!)
+  MEGA FULL STEP:  5.707 ms (175.2 spec steps/s! — rollback 100% overlapped!)

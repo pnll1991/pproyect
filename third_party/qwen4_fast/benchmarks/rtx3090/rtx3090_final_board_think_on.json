@@ -1,0 +1,30 @@
+[
+  {
+    "name": "prose",
+    "prompt_tokens": 35,
+    "nospec_line": "[NOSPEC]  256 tokens | 163.7 tok/s | prefill=514.6 tok/s (ttft=0.068s) | first 16 ids: 760 1156 6587 264 11346 220 23 15 15 36093 8627 24228 41163 6326 13 6558",
+    "spec_line": "[DFLASH2] 256 tokens | 196.4 tok/s | avg_accept=3.160 | prefill=539.2 tok/s (ttft=0.065s) | first 16 ids: 760 1156 6587 264 11346 220 23 15 15 36093 8627 24228 41163 6326 13 6558",
+    "parity_line": "[PARITY]  256/256 exact match (0-DIFF PASS)"
+  },
+  {
+    "name": "code",
+    "prompt_tokens": 35,
+    "nospec_line": "[NOSPEC]  256 tokens | 163.4 tok/s | prefill=526.0 tok/s (ttft=0.067s) | first 16 ids: 760 1156 6587 264 12654 7873 314 3841 6646 440 5853 24228 1754 2923 13 6558",
+    "spec_line": "[DFLASH2] 256 tokens | 309.0 tok/s | avg_accept=5.098 | prefill=537.8 tok/s (ttft=0.065s) | first 16 ids: 760 1156 6587 264 12654 7873 314 3841 6646 440 5853 24228 1754 2923 13 6558",
+    "parity_line": "[PARITY]  256/256 exact match (0-DIFF PASS)"
+  },
+  {
+    "name": "json",
+    "prompt_tokens": 69,
+    "nospec_line": "[NOSPEC]  256 tokens | 163.1 tok/s | prefill=846.4 tok/s (ttft=0.082s) | first 16 ids: 1596 1144 310 2468 1132 264 4566 1287 314 220 17 15 7189 440 6679 25",
+    "spec_line": "[DFLASH2] 256 tokens | 291.1 tok/s | avg_accept=4.722 | prefill=863.9 tok/s (ttft=0.080s) | first 16 ids: 1596 1144 310 2468 1132 264 4566 1287 314 220 17 15 7189 440 6679 25",
+    "parity_line": "[PARITY]  256/256 exact match (0-DIFF PASS)"
+  },
+  {
+    "name": "edit",
+    "prompt_tokens": 283,
+    "nospec_line": "[NOSPEC]  256 tokens | 162.1 tok/s | prefill=1255.4 tok/s (ttft=0.225s) | first 16 ids: 760 1156 6587 310 28125 279 6816 1510 17854 1365 63 310 1510 15618 35985 63",
+    "spec_line": "[DFLASH2] 256 tokens | 382.7 tok/s | avg_accept=6.500 | prefill=1261.1 tok/s (ttft=0.224s) | first 16 ids: 760 1156 6587 310 28125 279 6816 1510 17854 1365 63 310 1510 15618 35985 63",
+    "parity_line": "[PARITY]  256/256 exact match (0-DIFF PASS)"
+  }
+]

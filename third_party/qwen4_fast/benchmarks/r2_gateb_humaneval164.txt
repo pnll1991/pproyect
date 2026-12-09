@@ -1,0 +1,7 @@
+=== HumanEval-164 Summary (max_new=512, greedy) ===
+  FLAGSHIP    : pass@1=152/164 (92.68%) | exact_vs_ref=164/164 | avg_tps=1232.2 | avg_accept=7.019 | wall=58.7s
+  SH_MXFP8    : pass@1=154/164 (93.90%) | exact_vs_ref=88/164  | avg_tps=1234.2 | avg_accept=6.956 | wall=57.0s
+  FP6_EXACT   : pass@1=154/164 (93.90%) | exact_vs_ref=92/164  | avg_tps=1275.9 | avg_accept=7.023 | wall=56.7s
+  FP6_W4A4    : pass@1=149/164 (90.85%) | exact_vs_ref=76/164  | avg_tps=1258.5 | avg_accept=6.990 | wall=57.7s
+  FP4_EXLM    : pass@1=149/164 (90.85%) | exact_vs_ref=52/164  | avg_tps=1304.0 | avg_accept=6.993 | wall=58.3s
+  FP4_TURBO   : pass@1=150/164 (91.46%) | exact_vs_ref=57/164  | avg_tps=1339.0 | avg_accept=6.995 | wall=57.8s

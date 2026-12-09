@@ -1,0 +1,2 @@
+=== HumanEval-164 Summary (max_new=512, greedy) ===
+  IQ3_3090_W4 : pass@1=149/164 (90.85%) | exact_vs_ref=164/164 | avg_tps= 563.7 | avg_accept=7.172 | wall=80.5s

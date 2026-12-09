@@ -1,0 +1,35 @@
+Loaded /root/models/qwen4_gpu.q4b: 1097 tensors (23.04 GB) to GPU in 2.91s (7.9 GB/s)
+Loaded /root/models/dflash2.q4b: 108 tensors (1.05 GB) to GPU in 0.13s (8.3 GB/s)
+Loaded 128 FP8 PLE shards (20.48 GB) into zero-copy UVA pinned RAM in 13.63s (1.5 GB/s)
+Engine initialized + CUDA Graphs captured! VRAM used: 23.47 / 31.36 GiB (7.89 GiB free)
+
+=== PROFILE TARGET DECODE (B=1, active_experts_L0=8) — L2-warm vs TRUE COLD GDDR7 ===
+  HC (80x):       warm  0.541 ms | COLD  0.865 ms  (684 MB -> 791 GB/s)
+  GDN proj (30x): warm  0.352 ms | COLD  0.787 ms  (1015 MB -> 1289 GB/s)
+  GDN core (30x): warm  0.201 ms | COLD  0.197 ms
+  QSA proj (10x): warm  0.093 ms | COLD  0.201 ms  (273 MB -> 1358 GB/s)
+  QSA attn (10x): warm  0.067 ms
+  MoE route(40x): warm  0.190 ms | COLD  0.174 ms
+  MoE GU   (40x): warm  0.196 ms | COLD  0.306 ms  (378 MB -> 1232 GB/s)
+  MoE Down (40x): warm  0.202 ms | COLD  0.191 ms  (189 MB -> 987 GB/s)
+  Shared   (40x): warm  0.357 ms | COLD  0.389 ms  (252 MB -> 648 GB/s)
+  LM Head  (1x):  COLD  0.603 ms                 (1017 MB -> 1688 GB/s)
+  COLD SUM:             3.780 ms | FULL GRAPH:  3.877 ms (257.9 steps/s)
+
+=== PROFILE TARGET VERIFY (B=8, active_experts_L0=36) — L2-warm vs TRUE COLD GDDR7 ===
+  HC (80x):       warm  0.788 ms | COLD  1.089 ms  (684 MB -> 628 GB/s)
+  GDN proj (30x): warm  0.758 ms | COLD  1.226 ms  (1015 MB -> 828 GB/s)
+  GDN core (30x): warm  0.348 ms | COLD  0.401 ms
+  QSA proj (10x): warm  0.137 ms | COLD  0.250 ms  (273 MB -> 1091 GB/s)
+  QSA attn (10x): warm  0.078 ms
+  MoE route(40x): warm  0.248 ms | COLD  0.229 ms
+  MoE GU   (40x): warm  0.706 ms | COLD  0.879 ms  (1699 MB -> 1933 GB/s)
+  MoE Down (40x): warm  0.656 ms | COLD  0.646 ms  (850 MB -> 1316 GB/s)
+  Shared   (40x): warm  0.361 ms | COLD  0.492 ms  (252 MB -> 512 GB/s)
+  LM Head  (1x):  COLD  0.667 ms                 (1017 MB -> 1525 GB/s)
+  COLD SUM:             5.958 ms | FULL GRAPH:  5.598 ms (178.6 steps/s)
+
+=== PROFILE DFLASH2 CUDA GRAPHS (fp8=1, nvfp4_lm=1) ===
+  commit+rb(5):    0.351 ms
+  draft_block:     0.622 ms (of which lmhead_topk16 = 0.235 ms)
+  MEGA DRAFT+VER:  6.217 ms (160.9 spec steps/s!)

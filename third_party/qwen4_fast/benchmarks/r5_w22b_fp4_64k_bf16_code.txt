@@ -1,0 +1,40 @@
+Building 4 Needle-in-a-Haystack prompts (depth=50%, task=code)...
+  Prompt target=2,048 -> actual=2,048 tokens | needle=7319402
+  Prompt target=8,192 -> actual=8,192 tokens | needle=7433673
+  Prompt target=32,768 -> actual=32,768 tokens | needle=7547944
+  Prompt target=64,000 -> actual=64,000 tokens | needle=7662215
+
+Running: /root/qwen4_engine/qwen4_fast --mode both --prompts-file /tmp/tmpd4hfbzcp.txt --max-new 128 --max-seq 65536 --kv bf16 --quiet --fp4
+
+Loaded /root/models/qwen4_gpu.q4b: 1097 tensors (23.04 GB) to GPU in 4.01s (5.7 GB/s)
+Loaded /root/models/dflash2.q4b: 108 tensors (1.05 GB) to GPU in 0.19s (5.5 GB/s)
+Loaded 128 FP8 PLE shards (20.48 GB) into zero-copy UVA pinned RAM in 16.08s (1.3 GB/s)
+Engine initialized + CUDA Graphs captured! Context=65536 (BF16 KV: 1.25 GiB, QSA-Dense, pf_C=2688) | VRAM used: 26.48 / 31.36 GiB (4.88 GiB free)
+
+--- [1/4] Context = 2,048 tokens (needle=7319402) ---
+  [NOSPEC]  128 tokens | 375.1 tok/s | prefill=18701.9 tok/s (ttft=0.110s)
+  [DFLASH2] 128 tokens | 761.0 tok/s | avg_accept=3.735 | prefill=16920.4 tok/s (ttft=0.121s)
+
+--- [2/4] Context = 8,192 tokens (needle=7433673) ---
+  [NOSPEC]  128 tokens | 362.2 tok/s | prefill=16097.2 tok/s (ttft=0.509s)
+  [DFLASH2] 128 tokens | 693.4 tok/s | avg_accept=3.528 | prefill=15737.0 tok/s (ttft=0.521s)
+
+--- [3/4] Context = 32,768 tokens (needle=7547944) ---
+  [NOSPEC]  128 tokens | 318.4 tok/s | prefill=11692.0 tok/s (ttft=2.803s)
+  [DFLASH2] 128 tokens | 435.3 tok/s | avg_accept=2.434 | prefill=11646.3 tok/s (ttft=2.814s)
+
+--- [4/4] Context = 64,000 tokens (needle=7662215) ---
+  [NOSPEC]  128 tokens | 279.1 tok/s | prefill=8380.9 tok/s (ttft=7.636s)
+  [DFLASH2] 128 tokens | 498.5 tok/s | avg_accept=3.024 | prefill=8348.6 tok/s (ttft=7.666s)
+
+============================================================================================================
+LONG-CONTEXT SUMMARY (Engine initialized + CUDA Graphs captured! Context=65536 (BF16 KV: 1.25 GiB, QSA-Dense, pf_C=2688) | VRAM used: 26.48 / 31.36 GiB (4.88 GiB free))
+============================================================================================================
+      Ctx |      Prefill |    TTFT |  NoSpec Dec |  DFlash2 Dec | Accept |   Parity | Needle
+------------------------------------------------------------------------------------------------------------
+    2,048 |  16920.4 t/s |  0.121s |   375.1 t/s |    761.0 t/s |   3.73 |  128/128 |   PASS
+    8,192 |  15737.0 t/s |  0.521s |   362.2 t/s |    693.4 t/s |   3.53 |  128/128 |   PASS
+   32,768 |  11646.3 t/s |  2.814s |   318.4 t/s |    435.3 t/s |   2.43 |  128/128 |   PASS
+   64,000 |   8348.6 t/s |  7.666s |   279.1 t/s |    498.5 t/s |   3.02 |  128/128 |   PASS
+============================================================================================================
+Total benchmark wall time: 50.1s

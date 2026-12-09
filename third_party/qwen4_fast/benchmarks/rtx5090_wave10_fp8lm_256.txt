@@ -1,0 +1,40 @@
+  Loaded /root/models/qwen4_gpu.q4b: 1097 tensors (23.04 GB) to GPU in 3.53s (6.5 GB/s)
+  Loaded /root/models/dflash2.q4b: 108 tensors (1.05 GB) to GPU in 0.17s (6.0 GB/s)
+  Loaded 128 FP8 PLE shards (20.48 GB) into zero-copy UVA pinned RAM in 13.81s (1.5 GB/s)
+  Engine initialized + CUDA Graphs captured! VRAM used: 23.47 / 31.36 GiB (7.89 GiB free)
+
+================ PROMPT [code] (40 tokens) ================
+  [NOSPEC]  256 tokens | 259.7 tok/s | first 24 ids: 1005 42835 20538 6330 25 198 262 4071 37 268 20538 4757 318 20682 81491 8672 8 12250 25 198 262 471 1406 8570
+  [DFLASH2] 256 tokens | 714.1 tok/s | avg_accept=4.815 | first 24 ids: 1005 42835 20538 6330 25 198 262 4071 37 268 20538 4757 318 20682 81491 8672 8 364 8978 35195 13 271 262 64203
+  [HYBRID]  256 tokens | 752.3 tok/s | avg_accept=5.039 | suffix_hits=3/51 | first 24 ids: 1005 42835 20538 6330 25 198 262 4071 37 268 20538 4757 318 20682 81491 8672 8 12250 1406 8570 11 198 262 8978
+
+================ PROMPT [math] (76 tokens) ================
+  [NOSPEC]  256 tokens | 256.0 tok/s | first 24 ids: 271 1206 11290 411 11 567 668 1732 264 2708 11 19214 8240 25 1118 11 7995 1204 2944 279 1118 5257 682 29694
+  [DFLASH2] 256 tokens | 583.7 tok/s | avg_accept=3.984 | first 24 ids: 271 1206 11290 411 3377 11 567 1902 2605 364 279 2086 24125 2942 321 10724 279 8410 11051 2980 279 26791 3258 13
+  [HYBRID]  256 tokens | 525.7 tok/s | avg_accept=3.569 | suffix_hits=5/72 | first 24 ids: 271 1206 11290 411 3377 11 567 1902 2605 364 279 2086 24125 2942 321 10724 279 2234 1332 279 1330 26791 30753 13
+
+================ PROMPT [reason] (67 tokens) ================
+  [NOSPEC]  256 tokens | 255.4 tok/s | first 24 ids: 8160 369 264 11346 15673 314 279 11461 1881 32449 5068 8884 579 23683 11361 19 321 26690 11361 23 7752 59802 286 11
+  [DFLASH2] 256 tokens | 472.2 tok/s | avg_accept=3.188 | first 24 ids: 8160 369 264 11346 15673 314 279 11461 1881 32449 5068 8884 23683 11361 19 321 26690 11361 23 11 321 3069 5861 36
+  [HYBRID]  256 tokens | 410.5 tok/s | avg_accept=2.793 | suffix_hits=4/92 | first 24 ids: 8160 369 264 11346 15673 314 279 11461 1881 32449 5068 8884 579 23683 11361 19 321 26690 11361 23 7752 59802 286 11
+
+================ PROMPT [edit] (215 tokens) ================
+  [NOSPEC]  256 tokens | 245.6 tok/s | first 24 ids: 1005 42835 20538 6330 25 198 262 4071 37 268 20538 4757 318 20682 81491 8672 8 364 8978 35195 71483 271 262 687
+  [DFLASH2] 256 tokens | 945.0 tok/s | avg_accept=6.816 | first 24 ids: 1005 42835 20538 6330 25 198 262 4071 37 268 20538 4757 318 20682 81491 8672 8 364 8978 35195 71483 271 262 687
+  [HYBRID]  256 tokens | 945.3 tok/s | avg_accept=6.317 | suffix_hits=23/41 | first 24 ids: 1005 42835 20538 6330 25 198 262 4071 37 268 20538 4757 318 20682 81491 8672 8 364 8978 35195 71483 271 262 687
+
+[code] PARITY (nospec vs dflash2): 24/256 identical (first diff idx 17: 12250 vs 364)
+[code] PARITY (dflash2 vs hybrid): 22/256 identical (first diff idx 17)
+  [code] Output preview: 'class FenwickTree:\n    """Fenwick tree (Binary Indexed Tree) for prefix sums.\n\n    Supports:\n      - point update in O(log n)\n      - prefix sum query in O(log n)\n      - range sum query in O(log n)\n      - find largest index with prefix su'
+
+[math] PARITY (nospec vs dflash2): 4/256 identical (first diff idx 4: 11 vs 3377)
+[math] PARITY (dflash2 vs hybrid): 83/256 identical (first diff idx 17)
+  [math] Output preview: '\n\nTo solve this problem, we must account for the different departure times and calculate the relative motion until the trains meet.\n\n**Step 1: Calculate the head-start distance covered by Train 1**\nTrain 1 departs at 9:00 AM, while Train 2 '
+
+[reason] PARITY (nospec vs dflash2): 14/256 identical (first diff idx 12: 579 vs 23683)
+[reason] PARITY (dflash2 vs hybrid): 27/256 identical (first diff idx 12)
+  [reason] Output preview: 'Here is a detailed explanation of the differences between NVIDIA Blackwell NVFP4 and MXFP8, and why MoE speculative decoding becomes memory-bandwidth bound.\n\n### 1. NVIDIA Blackwell NVFP4 Micro-Scaling\n\nNVFP4 is a 4-bit floating-point forma'
+
+[edit] PARITY (nospec vs dflash2): 244/256 identical (first diff idx 241: 523 vs 1970)
+[edit] PARITY (dflash2 vs hybrid): 255/256 identical (first diff idx 241)
+  [edit] Output preview: 'class FenwickTree:\n    """Fenwick tree (Binary Indexed Tree) for prefix sums."""\n\n    def __init__(self, n: int) -> None:\n        self.n = n\n        self.tree = [0] * (n + 1)\n\n    def add(self, index: int, delta: int'

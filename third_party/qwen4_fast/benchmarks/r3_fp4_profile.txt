@@ -1,0 +1,49 @@
+Loaded /root/models/qwen4_gpu.q4b: 1097 tensors (23.04 GB) to GPU in 2.78s (8.3 GB/s)
+Loaded /root/models/dflash2.q4b: 108 tensors (1.05 GB) to GPU in 0.18s (5.9 GB/s)
+Loaded 128 FP8 PLE shards (20.48 GB) into zero-copy UVA pinned RAM in 14.17s (1.4 GB/s)
+Engine initialized + CUDA Graphs captured! Context=262144 (FP8 KV: 2.54 GiB, pf_C=512) | VRAM used: 27.27 / 31.36 GiB (4.08 GiB free)
+
+=== PROFILE TARGET DECODE (B=1, active_experts_L0=8, hc=FP8, sh=MXFP8, attn=NVFP4, moe=F16TC) — L2-warm vs TRUE COLD GDDR7 ===
+  HC (80x):       warm  0.704 ms | COLD  0.685 ms  (342 MB -> 499 GB/s)
+  GDN proj (30x): warm  0.419 ms | COLD  0.569 ms  (571 MB -> 1004 GB/s)
+  GDN core (30x): warm  0.236 ms | COLD  0.239 ms
+  QSA proj (10x): warm  0.100 ms | COLD  0.145 ms  (153 MB -> 1052 GB/s)
+  QSA attn (10x): warm  0.105 ms
+  MoE route(40x): warm  0.214 ms | COLD  0.199 ms
+  MoE GU   (40x): warm  0.225 ms | COLD  0.336 ms  (378 MB -> 1123 GB/s)
+  MoE Down (40x): warm  0.136 ms | COLD  0.212 ms  (189 MB -> 889 GB/s)
+  Shared   (40x): warm  0.204 ms | COLD  0.245 ms  (124 MB -> 505 GB/s)
+  LM Head  (1x):  COLD  0.182 ms                 (286 MB -> 1569 GB/s)
+  COLD SUM:             2.918 ms | FULL GRAPH:  2.736 ms (365.5 steps/s)
+
+=== PROFILE TARGET VERIFY (B=8, active_experts_L0=36, hc=FP8, sh=MXFP8, attn=NVFP4, moe=F16TC) — L2-warm vs TRUE COLD GDDR7 ===
+  HC (80x):       warm  0.641 ms | COLD  0.756 ms  (342 MB -> 452 GB/s)
+  GDN proj (30x): warm  0.384 ms | COLD  0.622 ms  (571 MB -> 918 GB/s)
+  GDN core (30x): warm  0.292 ms | COLD  0.280 ms
+  QSA proj (10x): warm  0.101 ms | COLD  0.157 ms  (153 MB -> 974 GB/s)
+  QSA attn (10x): warm  0.146 ms
+  MoE route(40x): warm  0.235 ms | COLD  0.220 ms
+  MoE GU   (40x): warm  0.559 ms | COLD  0.770 ms  (1699 MB -> 2207 GB/s)
+  MoE Down (40x): warm  0.280 ms | COLD  0.418 ms  (850 MB -> 2030 GB/s)
+  Shared   (40x): warm  0.218 ms | COLD  0.277 ms  (124 MB -> 448 GB/s)
+  LM Head  (1x):  COLD  0.182 ms                 (286 MB -> 1574 GB/s)
+  COLD SUM:             3.828 ms | FULL GRAPH:  4.138 ms (241.6 steps/s)
+
+=== PROFILE DFLASH2 CUDA GRAPHS (fp8=1, nvfp4_lm=1, df_vocab=32768, pdl=1, hc=FP8[16s=1,ns=1], sh=MXFP8, attn=NVFP4, moe=F16TC, tgt_lm=NVFP4) ===
+  ingest_only(5):  0.041 ms
+  commit+rb(5):    0.183 ms
+  draft_block:     0.358 ms (of which lmhead_topk16 = 0.044 ms)
+  MEGA DRAFT+VER:  4.256 ms (234.9 spec steps/s!)
+  MEGA FULL STEP:  4.299 ms (232.6 spec steps/s! — rollback 100% overlapped!)
+
+=== PROFILE WAVE 19 PREFILL (C=512) & LONG-CTX SPLIT-KV DECODE ===
+  PF full chunk(512, pos=0):  51.35 ms (9971.7 tok/s)
+    PF HC (80x):               9.23 ms
+    PF GDN rec (30x):         11.05 ms
+    PF MoE GU+Dn (40x):       14.05 ms
+    PF QSA attn @ 8K (10x):   12.32 ms
+    PF QSA attn @128K (10x): 202.39 ms
+  DECODE Split-KV @128K B=1:  2.509 ms (10x QSA)
+  DECODE Split-KV @128K B=8:  2.545 ms (10x QSA)
+  DECODE Split-KV @256K B=1:  4.903 ms (10x QSA)
+  DECODE Split-KV @256K B=8:  4.886 ms (10x QSA)

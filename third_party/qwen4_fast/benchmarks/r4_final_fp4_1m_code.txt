@@ -1,0 +1,46 @@
+Building 5 Needle-in-a-Haystack prompts (depth=50%, task=code)...
+  Prompt target=8,192 -> actual=8,192 tokens | needle=7319402
+  Prompt target=32,768 -> actual=32,768 tokens | needle=7433673
+  Prompt target=131,072 -> actual=131,072 tokens | needle=7547944
+  Prompt target=261,632 -> actual=261,632 tokens | needle=7662215
+  Prompt target=524,288 -> actual=524,288 tokens | needle=7776486
+
+Running: /root/qwen4_engine/qwen4_fast --mode both --prompts-file /tmp/tmp0vsjmpnc.txt --max-new 256 --max-seq 1048576 --kv int4 --quiet --fp4
+
+Loaded /root/models/qwen4_gpu.q4b: 1097 tensors (23.04 GB) to GPU in 5.36s (4.3 GB/s)
+Loaded /root/models/dflash2.q4b: 108 tensors (1.05 GB) to GPU in 0.29s (3.7 GB/s)
+Loaded 128 FP8 PLE shards (20.48 GB) into zero-copy UVA pinned RAM in 12.43s (1.6 GB/s)
+Engine initialized + CUDA Graphs captured! Context=1048576 (INT4 KV: 5.62 GiB, pf_C=2688) | VRAM used: 30.85 / 31.36 GiB (0.50 GiB free)
+
+--- [1/5] Context = 8,192 tokens (needle=7319402) ---
+  [NOSPEC]  256 tokens | 356.9 tok/s | prefill=17365.8 tok/s (ttft=0.472s)
+  [DFLASH2] 256 tokens | 838.0 tok/s | avg_accept=4.390 | prefill=16937.0 tok/s (ttft=0.484s)
+
+--- [2/5] Context = 32,768 tokens (needle=7433673) ---
+  [NOSPEC]  256 tokens | 315.0 tok/s | prefill=14692.0 tok/s (ttft=2.230s)
+  [DFLASH2] 256 tokens | 799.4 tok/s | avg_accept=4.491 | prefill=14615.2 tok/s (ttft=2.242s)
+
+--- [3/5] Context = 131,072 tokens (needle=7547944) ---
+  [NOSPEC]  256 tokens | 222.0 tok/s | prefill=8484.1 tok/s (ttft=15.449s)
+  [DFLASH2] 256 tokens | 511.5 tok/s | avg_accept=3.739 | prefill=8473.6 tok/s (ttft=15.468s)
+
+--- [4/5] Context = 261,632 tokens (needle=7662215) ---
+  [NOSPEC]  256 tokens | 160.1 tok/s | prefill=5252.5 tok/s (ttft=49.811s)
+  [DFLASH2] 256 tokens | 351.7 tok/s | avg_accept=3.403 | prefill=5248.3 tok/s (ttft=49.850s)
+
+--- [5/5] Context = 524,288 tokens (needle=7776486) ---
+  [NOSPEC]  256 tokens | 103.3 tok/s | prefill=2949.9 tok/s (ttft=177.733s)
+  [DFLASH2] 256 tokens | 283.2 tok/s | avg_accept=3.954 | prefill=2955.1 tok/s (ttft=177.418s)
+
+============================================================================================================
+LONG-CONTEXT SUMMARY (Engine initialized + CUDA Graphs captured! Context=1048576 (INT4 KV: 5.62 GiB, pf_C=2688) | VRAM used: 30.85 / 31.36 GiB (0.50 GiB free))
+============================================================================================================
+      Ctx |      Prefill |    TTFT |  NoSpec Dec |  DFlash2 Dec | Accept |   Parity | Needle
+------------------------------------------------------------------------------------------------------------
+    8,192 |  16937.0 t/s |  0.484s |   356.9 t/s |    838.0 t/s |   4.39 |  256/256 |   PASS
+   32,768 |  14615.2 t/s |  2.242s |   315.0 t/s |    799.4 t/s |   4.49 |  256/256 |   PASS
+  131,072 |   8473.6 t/s | 15.468s |   222.0 t/s |    511.5 t/s |   3.74 |  256/256 |   PASS
+  261,632 |   5248.3 t/s | 49.850s |   160.1 t/s |    351.7 t/s |   3.40 |  256/256 |   PASS
+  524,288 |   2955.1 t/s | 177.418s |   103.3 t/s |    283.2 t/s |   3.95 |  256/256 |   PASS
+============================================================================================================
+Total benchmark wall time: 523.1s

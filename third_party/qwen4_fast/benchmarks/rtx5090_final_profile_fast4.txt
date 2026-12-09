@@ -1,0 +1,37 @@
+Loaded /root/models/qwen4_gpu.q4b: 1097 tensors (23.04 GB) to GPU in 2.91s (7.9 GB/s)
+Loaded /root/models/dflash2.q4b: 108 tensors (1.05 GB) to GPU in 0.15s (6.9 GB/s)
+Loaded 128 FP8 PLE shards (20.48 GB) into zero-copy UVA pinned RAM in 4.67s (4.4 GB/s)
+Engine initialized + CUDA Graphs captured! VRAM used: 24.45 / 31.36 GiB (6.91 GiB free)
+
+=== PROFILE TARGET DECODE (B=1, active_experts_L0=8, hc=FP8, sh=FP8) — L2-warm vs TRUE COLD GDDR7 ===
+  HC (80x):       warm  0.485 ms | COLD  0.661 ms  (342 MB -> 517 GB/s)
+  GDN proj (30x): warm  0.343 ms | COLD  0.782 ms  (1015 MB -> 1297 GB/s)
+  GDN core (30x): warm  0.270 ms | COLD  0.145 ms
+  QSA proj (10x): warm  0.084 ms | COLD  0.198 ms  (273 MB -> 1381 GB/s)
+  QSA attn (10x): warm  0.066 ms
+  MoE route(40x): warm  0.187 ms | COLD  0.179 ms
+  MoE GU   (40x): warm  0.216 ms | COLD  0.338 ms  (378 MB -> 1118 GB/s)
+  MoE Down (40x): warm  0.131 ms | COLD  0.211 ms  (189 MB -> 895 GB/s)
+  Shared   (40x): warm  0.158 ms | COLD  0.222 ms  (120 MB -> 541 GB/s)
+  LM Head  (1x):  COLD  0.183 ms                 (286 MB -> 1564 GB/s)
+  COLD SUM:             2.985 ms | FULL GRAPH:  3.007 ms (332.5 steps/s)
+
+=== PROFILE TARGET VERIFY (B=8, active_experts_L0=33, hc=FP8, sh=FP8) — L2-warm vs TRUE COLD GDDR7 ===
+  HC (80x):       warm  0.610 ms | COLD  0.747 ms  (342 MB -> 458 GB/s)
+  GDN proj (30x): warm  0.415 ms | COLD  0.852 ms  (1015 MB -> 1191 GB/s)
+  GDN core (30x): warm  0.268 ms | COLD  0.263 ms
+  QSA proj (10x): warm  0.102 ms | COLD  0.216 ms  (273 MB -> 1265 GB/s)
+  QSA attn (10x): warm  0.073 ms
+  MoE route(40x): warm  0.218 ms | COLD  0.215 ms
+  MoE GU   (40x): warm  0.534 ms | COLD  0.700 ms  (1558 MB -> 2225 GB/s)
+  MoE Down (40x): warm  0.259 ms | COLD  0.380 ms  (779 MB -> 2050 GB/s)
+  Shared   (40x): warm  0.224 ms | COLD  0.256 ms  (120 MB -> 469 GB/s)
+  LM Head  (1x):  COLD  0.183 ms                 (286 MB -> 1561 GB/s)
+  COLD SUM:             3.884 ms | FULL GRAPH:  4.508 ms (221.8 steps/s)
+
+=== PROFILE DFLASH2 CUDA GRAPHS (fp8=1, nvfp4_lm=1, df_vocab=32768, pdl=1, hc=FP8, sh=FP8, tgt_lm=NVFP4) ===
+  ingest_only(5):  0.025 ms
+  commit+rb(5):    0.182 ms
+  draft_block:     0.340 ms (of which lmhead_topk16 = 0.043 ms)
+  MEGA DRAFT+VER:  4.812 ms (207.8 spec steps/s!)
+  MEGA FULL STEP:  4.831 ms (207.0 spec steps/s! — rollback 100% overlapped!)

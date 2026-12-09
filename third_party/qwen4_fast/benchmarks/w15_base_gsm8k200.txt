@@ -1,0 +1,4 @@
+=== GSM8K-200 Summary (max_new=512, greedy) ===
+  REF         : acc=197/200 (98.50%) | exact_vs_ref=200/200 | avg_tps= 850.7 | avg_accept=5.550 | wall=56.8s
+  FLAGSHIP    : acc=195/200 (97.50%) | exact_vs_ref=25/200  | avg_tps= 878.5 | avg_accept=5.623 | wall=54.9s
+  FAST4       : acc=196/200 (98.00%) | exact_vs_ref=25/200  | avg_tps= 931.0 | avg_accept=5.616 | wall=54.0s

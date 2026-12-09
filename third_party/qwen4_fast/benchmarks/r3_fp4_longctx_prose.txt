@@ -1,0 +1,34 @@
+Building 3 Needle-in-a-Haystack prompts (depth=50%, task=prose)...
+  Prompt target=2,048 -> actual=2,048 tokens | needle=7319402
+  Prompt target=8,192 -> actual=8,192 tokens | needle=7433673
+  Prompt target=32,768 -> actual=32,768 tokens | needle=7547944
+
+Running: /root/qwen4_engine/qwen4_fast --mode both --prompts-file /tmp/tmp728g4f52.txt --max-new 256 --max-seq 262144 --kv fp8 --quiet --fp4
+
+Loaded /root/models/qwen4_gpu.q4b: 1097 tensors (23.04 GB) to GPU in 2.83s (8.2 GB/s)
+Loaded /root/models/dflash2.q4b: 108 tensors (1.05 GB) to GPU in 0.16s (6.4 GB/s)
+Loaded 128 FP8 PLE shards (20.48 GB) into zero-copy UVA pinned RAM in 16.38s (1.3 GB/s)
+Engine initialized + CUDA Graphs captured! Context=262144 (FP8 KV: 2.54 GiB, pf_C=512) | VRAM used: 27.27 / 31.36 GiB (4.08 GiB free)
+
+--- [1/3] Context = 2,048 tokens (needle=7319402) ---
+  [NOSPEC]  256 tokens | 350.6 tok/s | prefill=9432.1 tok/s (ttft=0.217s)
+  [DFLASH2] 256 tokens | 315.5 tok/s | avg_accept=1.962 | prefill=8964.2 tok/s (ttft=0.228s)
+
+--- [2/3] Context = 8,192 tokens (needle=7433673) ---
+  [NOSPEC]  256 tokens | 336.5 tok/s | prefill=8724.7 tok/s (ttft=0.939s)
+  [DFLASH2] 256 tokens | 275.8 tok/s | avg_accept=1.747 | prefill=8623.0 tok/s (ttft=0.950s)
+
+--- [3/3] Context = 32,768 tokens (needle=7547944) ---
+  [NOSPEC]  256 tokens | 291.4 tok/s | prefill=6590.3 tok/s (ttft=4.972s)
+  [DFLASH2] 256 tokens | 296.1 tok/s | avg_accept=2.016 | prefill=6574.3 tok/s (ttft=4.984s)
+
+============================================================================================================
+LONG-CONTEXT SUMMARY (Engine initialized + CUDA Graphs captured! Context=262144 (FP8 KV: 2.54 GiB, pf_C=512) | VRAM used: 27.27 / 31.36 GiB (4.08 GiB free))
+============================================================================================================
+      Ctx |      Prefill |    TTFT |  NoSpec Dec |  DFlash2 Dec | Accept |   Parity | Needle
+------------------------------------------------------------------------------------------------------------
+    2,048 |   8964.2 t/s |  0.228s |   350.6 t/s |    315.5 t/s |   1.96 |  256/256 |   PASS
+    8,192 |   8623.0 t/s |  0.950s |   336.5 t/s |    275.8 t/s |   1.75 |  256/256 |   PASS
+   32,768 |   6574.3 t/s |  4.984s |   291.4 t/s |    296.1 t/s |   2.02 |  256/256 |   PASS
+============================================================================================================
+Total benchmark wall time: 42.3s

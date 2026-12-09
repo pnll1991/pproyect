@@ -1,0 +1,19 @@
+Building 1 Needle-in-a-Haystack prompts (depth=50%, task=code)...
+  Prompt target=1,000,000 -> actual=1,000,000 tokens | needle=7319402
+
+Running: /root/qwen4_engine/qwen4_fast --mode dflash2 --prompts-file /tmp/tmp98bpi1z4.txt --max-new 256 --max-seq 1048576 --kv int4 --quiet --fp4
+
+Loaded /root/models/qwen4_gpu.q4b: 1097 tensors (23.04 GB) to GPU in 5.15s (4.5 GB/s)
+Loaded /root/models/dflash2.q4b: 108 tensors (1.05 GB) to GPU in 0.23s (4.5 GB/s)
+Loaded 128 FP8 PLE shards (20.48 GB) into zero-copy UVA pinned RAM in 12.81s (1.6 GB/s)
+Engine initialized + CUDA Graphs captured! Context=1048576 (INT4 KV: 5.62 GiB, pf_C=2688) | VRAM used: 30.85 / 31.36 GiB (0.50 GiB free)
+  [DFLASH2] 256 tokens | 181.9 tok/s | avg_accept=4.062 | prefill=1655.8 tok/s (ttft=603.950s)
+
+============================================================================================================
+LONG-CONTEXT SUMMARY (Engine initialized + CUDA Graphs captured! Context=1048576 (INT4 KV: 5.62 GiB, pf_C=2688) | VRAM used: 30.85 / 31.36 GiB (0.50 GiB free))
+============================================================================================================
+      Ctx |      Prefill |    TTFT |  NoSpec Dec |  DFlash2 Dec | Accept |   Parity | Needle
+------------------------------------------------------------------------------------------------------------
+1,000,000 |   1655.8 t/s | 603.950s |     0.0 t/s |    181.9 t/s |   4.06 |      N/A |   PASS
+============================================================================================================
+Total benchmark wall time: 628.2s

@@ -1,0 +1,7 @@
+Tokenizer loaded. Stop IDs: [248044, 248046]
+
+[GSM8K-200] Running FP4_TURBO (--fp4) ...
+  => FP4_TURBO: accuracy = 196/200 (98.00%) | exact_vs_ref = 200/200 | avg_tps = 1122.9 tok/s (avg_accept=5.376, wall=54.7s)
+
+[GSM8K-200] Running FP6_EXACT (--fp6) ...
+  => FP6_EXACT: accuracy = 197/200 (98.50%) | exact_vs_ref = 4/200 | avg_tps = 1069.4 tok/s (avg_accept=5.493, wall=53.8s)

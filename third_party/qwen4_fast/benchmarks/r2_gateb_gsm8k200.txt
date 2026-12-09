@@ -1,0 +1,7 @@
+=== GSM8K-200 Summary (max_new=512, greedy) ===
+  FLAGSHIP    : acc=196/200 (98.00%) | exact_vs_ref=200/200 | avg_tps=1017.2 | avg_accept=5.593 | wall=58.3s
+  SH_MXFP8    : acc=196/200 (98.00%) | exact_vs_ref=27/200  | avg_tps=1019.1 | avg_accept=5.555 | wall=58.9s
+  FP6_EXACT   : acc=197/200 (98.50%) | exact_vs_ref=31/200  | avg_tps=1051.0 | avg_accept=5.586 | wall=58.1s
+  FP6_W4A4    : acc=196/200 (98.00%) | exact_vs_ref=12/200  | avg_tps=1035.2 | avg_accept=5.542 | wall=57.9s
+  FP4_EXLM    : acc=196/200 (98.00%) | exact_vs_ref=5/200   | avg_tps=1051.6 | avg_accept=5.442 | wall=59.3s
+  FP4_TURBO   : acc=197/200 (98.50%) | exact_vs_ref=3/200   | avg_tps=1076.5 | avg_accept=5.416 | wall=58.4s

@@ -1,0 +1,34 @@
+[
+  {
+    "name": "prose",
+    "prompt_tokens": 36,
+    "nospec_line": "[NOSPEC]  128 tokens | 43.8 tok/s | prefill=299.1 tok/s (ttft=0.120s) | first 16 ids: 2 60277 59930 25 561 26898 2074 2844 21440 1452 17898 11106 27212 271 550 561",
+    "spec_line": "[DFLASH2] 128 tokens | 34.1 tok/s | avg_accept=2.048 | prefill=318.2 tok/s (ttft=0.113s) | first 16 ids: 2 60277 59930 25 561 26898 2074 2844 21440 1452 17898 11106 27212 271 550 561",
+    "parity_line": "[PARITY]  128/128 exact match (0-DIFF PASS)",
+    "preview": "# Transformer Attention: The Mechanism That Revolutionized Natural Language Processing\n\n## The Birth of a New Architecture\n\nIn 2017, a research team at Google published a paper titled \"Attention Is All You Need,\" and it fundamentally altered the trajectory of artificial intelligence. The transformer architecture they introduced replaced the recurrent and convolutional structures that had dominated"
+  },
+  {
+    "name": "code",
+    "prompt_tokens": 36,
+    "nospec_line": "[NOSPEC]  128 tokens | 60.8 tok/s | prefill=320.7 tok/s (ttft=0.112s) | first 16 ids: 2 3297 5607 366 29806 303 12654 271 71093 12305 198 727 3841 6646 10620 1590",
+    "spec_line": "[DFLASH2] 128 tokens | 98.2 tok/s | avg_accept=4.129 | prefill=320.1 tok/s (ttft=0.112s) | first 16 ids: 2 3297 5607 366 29806 303 12654 271 71093 12305 198 727 3841 6646 10620 1590",
+    "parity_line": "[PARITY]  128/128 exact match (0-DIFF PASS)",
+    "preview": "# Quicksort Implementation in Python\n\n```python\ndef quicksort(arr):\n    \"\"\"\n    Main function to sort an array using the quicksort algorithm.\n    Returns a new sorted list without modifying the original array.\n    \"\"\"\n    # Base case: an empty or single-element list is already sorted\n    if len(arr) <= 1:\n        return arr\n\n    # Step 1: Choose a 'pivot' element from the array.\n    # Here we pick"
+  },
+  {
+    "name": "json",
+    "prompt_tokens": 70,
+    "nospec_line": "[NOSPEC]  128 tokens | 51.0 tok/s | prefill=416.8 tok/s (ttft=0.168s) | first 16 ids: 71093 2164 198 58 198 220 5046 3662 763 328 2817 9546 67 24864 38200 12",
+    "spec_line": "[DFLASH2] 128 tokens | 94.0 tok/s | avg_accept=4.741 | prefill=419.5 tok/s (ttft=0.167s) | first 16 ids: 71093 2164 198 58 198 220 5046 3662 763 328 2817 9546 67 24864 38200 12",
+    "parity_line": "[PARITY]  128/128 exact match (0-DIFF PASS)",
+    "preview": "```json\n[\n  {\"host\": \"web-prod-us-east-1a\", \"region\": \"us-east-1\", \"cpu_pct\": 72.4, \"mem_gb\": 14.2, \"p99_ms\": 187, \"status\": \"healthy\", \"alerts\": []},\n  {\"host\": \"web-prod-us-east-1b\", \"region\": \"us-east-1\", \"cpu_pct\": 89.1, \"mem_gb\": 28.7, \"p99_ms\": 412, \"status\":"
+  },
+  {
+    "name": "edit",
+    "prompt_tokens": 284,
+    "nospec_line": "[NOSPEC]  128 tokens | 57.1 tok/s | prefill=586.9 tok/s (ttft=0.484s) | first 16 ids: 71093 12305 198 1005 22784 4272 570 25 198 262 687 1259 2251 3676 701 11",
+    "spec_line": "[DFLASH2] 128 tokens | 165.6 tok/s | avg_accept=7.938 | prefill=588.1 tok/s (ttft=0.483s) | first 16 ids: 71093 12305 198 1005 22784 4272 570 25 198 262 687 1259 2251 3676 701 11",
+    "parity_line": "[PARITY]  128/128 exact match (0-DIFF PASS)",
+    "preview": "```python\nclass MonitorSoak:\n    def __init__(self, timeout_s: float = 30.0):\n        self.timeout_s = timeout_s\n        self.failed_requests = 0\n        self.successes = 0\n        self.latencies = []\n\n    def record(self, ok: bool, latency_ms: float) -> None:\n        if ok:\n            self.successes += 1\n            self.latencies.append(latency_ms)\n        else:\n            self.failed_requests"
+  }
+]
