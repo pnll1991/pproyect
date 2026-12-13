@@ -1,44 +1,63 @@
 <div align="center">
 
-<img src="assets/maya-logo.png" alt="Project Maya logo" width="120" />
+<img src="assets/pproyect.svg" alt="pproyect double-P monogram" width="88" height="88" />
 
-# `pproyect`
+# pproyect
 
-### High-performance CUDA inference engine for **Inkling 2 Mini (26B Looped MoE)** and **Qwen4-35B-A3B** on a single 24 GB RTX 3090
+**Run Qwen4 or Inkling 2 Mini locally on a single 24 GB RTX 3090.**
 
-Two engines, one 24 GB GPU (`sm_86`): `maya-ik2` tuned to the metal for Inkling 2 Mini with exact `0.0 KL` parity, and vendored `qwen4_fast_iq` for Qwen4-35B-A3B at 512K–1M context. Speculative, *lossless* where it matters, and measured on real hardware.
+[Qwen4 benchmark](#qwen4-on-one-24-gb-rtx-3090) · [Qwen4 setup](#second-engine-qwen4-35b-a3b-qwen4_fast_iq) · [Inkling setup](#quick-start) · [Pi integration](#systemd-service-and-pi-connection) · [Licenses](#origin-credits-and-license)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![tests](https://github.com/pnll1991/pproyect/actions/workflows/tests.yml/badge.svg)](https://github.com/pnll1991/pproyect/actions/workflows/tests.yml)
-[![CUDA](https://img.shields.io/badge/CUDA-sm__80%2B%20%7C%20RTX%203090%20tuned-76B900.svg)](#quick-start)
-[![GPU](https://img.shields.io/badge/GPU-RTX%203090%2024GB%20sm__86-76B900.svg)](#measured-performance-before-vs-after-rtx-3090)<br>
-[![Context](https://img.shields.io/badge/Context-131K%20--%201M-informational.svg)](#measured-performance-before-vs-after-rtx-3090)
-[![Parity](https://img.shields.io/badge/KL%20Parity-0.0%20%2F%200.0%20%2F%200.0-brightgreen.svg)](#parity-determinism-and-test-verification)
-[![Register Spills](https://img.shields.io/badge/Hot%20Kernels-82%2F82%20%7C%200%20spills-brightgreen.svg)](#kernel-and-register-audit)
-[![Platform](https://img.shields.io/badge/Platform-Linux%20%C2%B7%20Windows-informational.svg)](#quick-start)
-
-**Optimized fork of [Project Maya](https://github.com/mw00/project-maya) / [pnll1991/maya-inkling-mini](https://github.com/pnll1991/maya-inkling-mini) (`maya-ik2`)**, focused on **speed**, **exact numerical parity (0.0 KL / 512/512 greedy)** and **power/VRAM efficiency** on Ampere GPUs (`sm_86`, RTX 3090 24 GB) without leaving the native C++/CUDA engine.
-
-[Before vs After Performance](#measured-performance-before-vs-after-rtx-3090) ·
-[Architecture](#architecture) ·
-[What Changes](#what-changes-in-pproyect) ·
-[Parity and Tests](#parity-determinism-and-test-verification) ·
-[Quick Start](#quick-start) ·
-[systemd Service and Pi](#systemd-service-and-pi-connection) ·
-[Second Engine: Qwen4](#second-engine-qwen4-35b-a3b-qwen4_fast_iq)
 
 </div>
 
+## Qwen4 on one 24 GB RTX 3090
+
+We placed 12 reference numbers throughout a synthetic order log and asked Qwen4 to return them in a specific order. **It got all 12 right.** Reading all 500,000 input tokens took **74.97 seconds** with no cached prefix.
+
+| Stage | Tokens | Throughput |
+| :--- | ---: | ---: |
+| Prefill | 500,000 | **6,669.5 tok/s** |
+| Decode | 1,024 | **264.5 tok/s** |
+
+**78.93 seconds for the full request** · Qwen4-35B-A3B-obliterated · INT8 KV cache · DFlash2 Q4
+
+This was one run of the native engine on December 12, 2026, with the model already loaded. Prefill includes the first output token. The total includes sending input IDs and receiving the response. All 1,024 output tokens matched the reference.
+
+[Build and serve Qwen4](#second-engine-qwen4-35b-a3b-qwen4_fast_iq) · [What happens after an edit?](#editing-a-long-prompt)
+
+## Choose an engine
+
+Run **one engine at a time** on the reference GPU (`sm_86`). Each has its own build, weights and server.
+
+### Qwen4-35B-A3B
+
+`qwen4_fast_iq` builds on [chenwainuo/qwen4_fast](https://github.com/chenwainuo/qwen4_fast) and uses DFlash2 for speculative decoding. The [Chat Completions server](serve/qwen4_fast_server.py) validates tool calls and detects repeated calls. You can connect it to Pi in T3 Code.
+
+[Setup and context profiles](#second-engine-qwen4-35b-a3b-qwen4_fast_iq) · [Implementation notes](docs/QWEN4-STRATA-NOTES.md)
+
+### Inkling 2 Mini
+
+`maya-ik2` runs a 26B looped MoE with the official DSpark drafter. It builds on [Project Maya](https://github.com/mw00/project-maya), [Strata](https://github.com/Niko1221/Strata) and [maya-inkling-mini](https://github.com/pnll1991/maya-inkling-mini), with CUDA optimizations for Ampere.
+
+[Quick start](#quick-start) · [Performance](#measured-performance-before-vs-after-rtx-3090) · [Parity tests](#parity-determinism-and-test-verification) · [Architecture](#architecture)
+
+> **Verification status** — The speed, power, register and parity figures in this README describe earlier builds and specific workloads. Changes to the verifier and prefill buffers require a fresh GPU run before applying those figures to the current source.
+
 ## At a glance
 
-|  | 🧠&nbsp;&nbsp;Inkling 2 Mini — `maya-ik2` | ⚡&nbsp;&nbsp;Qwen4-35B-A3B — `qwen4_fast_iq` |
+|  | Inkling 2 Mini — `maya-ik2` | Qwen4-35B-A3B — `qwen4_fast_iq` |
 |---|---|---|
 | **Model** | 26B looped MoE + official DSpark drafter | 35B-A3B MoE + DFlash2 drafter |
-| **Headline speed** | **441.8 tok/s** code editing (hybrid speculative) | **654 tok/s** short edit · **168 tok/s** @ 256K |
-| **Context** | 131K FP8 KV with long-context tiers | 512K INT8 · 1M INT4 |
+| **Selected workloads** | **441.8 tok/s** on a code edit with hybrid speculation | [Upstream results](third_party/qwen4_fast/README.md) of **654 tok/s** on a short edit and **168 tok/s** at 256K |
+| **Context** | 131,072 tokens with FP8 KV or 196,608 without the drafter | 512K INT8 · 1M INT4 (fit test only) |
 | **Parity** | KL `0.0 / 0.0 / 0.0`, `512/512` greedy | `0`-diff speculative vs plain |
 | **Serving** | OpenAI + Anthropic `/v1`, Pi-ready | OpenAI-compatible agent wrapper (thinking budget + CJK guard) |
 | **Deep dive** | [Performance](#measured-performance-before-vs-after-rtx-3090) · [What changes](#what-changes-in-pproyect) | [Second engine](#second-engine-qwen4-35b-a3b-qwen4_fast_iq) |
+
+### Inkling 2 Mini benchmark summary
 
 <div align="center">
 
@@ -51,17 +70,19 @@ Two engines, one 24 GB GPU (`sm_86`): `maya-ik2` tuned to the metal for Inkling 
 </div>
 
 <details>
-<summary>📑&nbsp;&nbsp;<strong>Contents</strong></summary>
+<summary><strong>Contents</strong></summary>
 
-- [Executive summary](#executive-summary)
+- [Qwen4 benchmark](#qwen4-on-one-24-gb-rtx-3090)
+- [Choose an engine](#choose-an-engine)
+- [Inkling 2 Mini results](#executive-summary)
 - [Measured performance: Before vs After](#measured-performance-before-vs-after-rtx-3090)
 - [Architecture](#architecture)
 - [Repository map](#repository-map)
 - [What changes in `pproyect`](#what-changes-in-pproyect)
 - [Parity, determinism and test verification](#parity-determinism-and-test-verification)
-- [Quick start](#quick-start)
+- [Inkling 2 Mini quick start](#quick-start)
 - [`systemd` service and Pi connection](#systemd-service-and-pi-connection)
-- [Second engine: Qwen4-35B-A3B](#second-engine-qwen4-35b-a3b-qwen4_fast_iq)
+- [Qwen4 setup and profiles](#second-engine-qwen4-35b-a3b-qwen4_fast_iq)
 - [Key environment variables](#key-environment-variables-ik2_)
 - [Known limitations](#known-limitations)
 - [Origin, credits and license](#origin-credits-and-license)
@@ -72,9 +93,11 @@ Two engines, one 24 GB GPU (`sm_86`): `maya-ik2` tuned to the metal for Inkling 
 
 ## Executive summary
 
-`pproyect` runs the full **Inkling 2 Mini** model (26B looped MoE: 24 layers with layers 6–17 iterated 3 times = 48 visits per token, 128 NVFP4/Q8_0 experts, hybrid sliding-window + global attention with relative bias and short convolutions) together with the official **DSpark** speculative drafter (`mtp.safetensors`) entirely in **24 GB of VRAM**, exposing **OpenAI**- and **Anthropic**-compatible APIs on `/v1`.
+**Inkling 2 Mini** and its **DSpark** drafter (`mtp.safetensors`) fit together in 24 GB of VRAM. The server exposes OpenAI- and Anthropic-compatible endpoints under `/v1`.
 
-Against the starting base commit (`2ae5a75`), after **5 iterative rounds of CUDA engineering and independent audit by a Review Board**:
+Inkling is a 26B mixture-of-experts model. It runs layers 6–17 of its 24 layers three times, for 48 layer visits per token. It uses 128 NVFP4/Q8_0 experts, sliding-window and global attention with relative bias, and short convolutions.
+
+The following results compare five rounds of Inkling optimization against commit `2ae5a75`.
 
 - **+57.1% on code editing with Hybrid N-gram4 + DSpark (AIMD `T=8→16→32` in a CUDA Graph):** from `281.2` to **`441.8 tok/s`** (`13` hybrid steps, `87.0%` acceptance, exact `320/320` `0-diff` parity; `IK2_HYBRID_NGRAM=1`, `IK2_HYBRID_MAX_T=32`).
 - **+57.0% on FP8 Flash Attention at 131K:** from `44.4` to **`69.7 TFLOPS`** (`18.53 → 11.81 ms`), with **0 spills** across `82/82` hot kernels.
@@ -166,7 +189,7 @@ pproyect/
 
 ## What changes in `pproyect`
 
-All modifications live in 8 source files inside the engine (`src/ik2/`, `serve/`, `tests/`), with no external dependencies and no weight-format changes:
+The original performance changes below preserve the weight format. The current fork also includes Qwen4 serving, the Inkling deep loop and CPU regression tests.
 
 ### 1. CUDA attention and projection kernels (`src/ik2/ik2_kernels.cu`, `src/ik2/ik2_kernels.cuh`)
 - **FP8 Flash Attention (`sm_86`, 69.7 TFLOPS at 131K):** direct FP8→FP16 unpack from swizzled shared memory into registers with `e4m3x4_h4_s8`, HMMA latency hiding by interleaving the 8 accumulators and occupancy tuning to 2 CTAs/SM with **0 spills**.
@@ -205,7 +228,7 @@ All modifications live in 8 source files inside the engine (`src/ik2/`, `serve/`
   - `quantize_f16_rows_q8_kernel`: `REG:30, STACK:0`
   - `draft_ctx_kv_store_kernel`: `REG:22, STACK:0`
 
-### Verified test matrix
+### Historical GPU and integration test results
 
 | Test | Result | Coverage |
 |---|---|---|
@@ -218,7 +241,7 @@ All modifications live in 8 source files inside the engine (`src/ik2/`, `serve/`
 | `unittest serve/test_telemetry.py serve/test_loop_guard.py` | **`95 / 95 OK`** (`29 + 66`) | P8 telemetry/shutdown contract and loop guards |
 | Tests generated in `code_python.txt` | **`4 / 4 PASS`** | Real execution of the TTL LRU Cache module generated by the model |
 
-### Review Board evolution (R0 → R5)
+### Historical reviewer scores (subjective, R0 → R5)
 
 | Round | Judge A — Opus 5.5 (Systems and CUDA) | Judge B (Quality, Parity and Efficiency) | Main milestone |
 |---|---:|---:|---|
@@ -234,6 +257,8 @@ All modifications live in 8 source files inside the engine (`src/ik2/`, `serve/`
 ---
 
 ## Quick start
+
+These steps build **Inkling 2 Mini**. For **Qwen4**, follow the [Qwen4 setup](#second-engine-qwen4-35b-a3b-qwen4_fast_iq) instead.
 
 ### Requirements
 - **Linux** or **Windows (MSVC)**, CMake `>= 3.24`, Ninja and Python `>= 3.10`.
@@ -258,7 +283,7 @@ cmake -S . -B build -G Ninja \
   -DCMAKE_CUDA_ARCHITECTURES=86 \
   -DSTRATA_BUILD_TESTS=ON
 
-cmake --build build -j "$(nproc)" --target pproyect ik2_kernels_test
+cmake --build build -j 1 --target pproyect ik2_kernels_test
 ```
 
 *(For AMD HIP: `-DSTRATA_ENABLE_HIP=ON -DSTRATA_HIP_IK2_SPIKE=ON -DSTRATA_PREFILL_MMQ=ON` with your `AMDGPU_TARGETS`.)*
@@ -278,27 +303,43 @@ python tools/strata_tokenizer.py \
   --check
 ```
 
-> If you use the `Maya-L` NVFP4 weights (`models/Maya-L/Inkling-2-Mini-Maya-L-NVFP4.gguf`), use [`docs/inkling2-mini/pproyect.json`](docs/inkling2-mini/pproyect.json) directly. If you downloaded `UD-Q4_K_XL.gguf`, update the `--model` path in the JSON or use [`docs/inkling2-mini/ik2-mini.json`](docs/inkling2-mini/ik2-mini.json).
+The launcher uses the 131072-token text profile with the two files above. It preserves the [Maya-L vision profile](docs/inkling2-mini/pproyect.json) when `models/Maya-L/Inkling-2-Mini-Uncensored-Maya-L-NVFP4.gguf`, `models/mmproj-BF16.gguf` and executable `build-vision/bin/maya-vision` are all present. Set `PPROYECT_CONFIG` or pass `--config` to pin a profile.
 
-### 4. Run the server and the tests
+For text sessions starting around 120,000 tokens, the Maya-L NVFP4 long-context profile reserves **196,608 tokens** for the rendered prompt and reply together. It requires the Maya-L NVFP4 file above and the Inkling tokenizer. The 131,072-token profiles stop drafting at 65,536 tokens. The long profile leaves the drafter unloaded and uses that GPU memory for a larger FP8 KV cache. A rendered prompt of 120,000 tokens leaves 76,608 for the reply. Start it on a free GPU with `./pproyect.sh --config docs/inkling2-mini/pproyect-long.json` and set your client's context window to `196608`.
+
+### 4. Test and start the server
+
+Run the CPU checks with or without a resident engine. The CUDA test needs a free GPU. Run it before launching either model on a 24 GB card.
 
 ```bash
-# Start the OpenAI/Anthropic server at http://127.0.0.1:18000/v1
-./pproyect.sh
-
-# Check health
-curl -s http://127.0.0.1:18000/health
-
-# Run the CUDA tests + the telemetry and loop_guard Python tests
+python -m unittest serve.test_inkling2_frontend serve.test_deep_loop serve.test_qwen4_fast_server serve.test_qwen4_protocol
+python -m unittest discover -s tests -p 'test_pproyect*.py'
+# On a free GPU only
 ./build/ik2_kernels_test
-python -m unittest serve/test_telemetry.py serve/test_loop_guard.py
+./pproyect.sh
 ```
+
+In a second terminal, check readiness with `curl -fsS http://127.0.0.1:18000/health`. The launcher runs in the foreground. Use the service below as an alternative way to launch it.
+
+The `inkling-2-mini-deep` alias enables up to three candidate generations by default and an optional text verifier. This multiplies compute and can increase latency. Only completed candidates vote, and an incomplete verifier cannot replace a finished answer. The verifier receives text summaries, so image-dependent answers are best checked against the original image.
 
 ---
 
 ## `systemd` service and Pi connection
 
-Example user unit at `~/.config/systemd/user/maya-inkling.service`:
+Both servers listen on `http://127.0.0.1:18000` by default. Start only the one you intend to use. In Pi, set the provider URL in `~/.pi/agent/models.json` to `http://127.0.0.1:18000/v1` and match the context window to the running server.
+
+| Server profile | Model ID | Pi `contextWindow` |
+|---|---|---:|
+| Qwen4 with `--max-seq 524544` | `qwen4-35b-a3b-obliterated` | `524544` |
+| Qwen4 with default settings | `qwen4-35b-a3b-obliterated` | `131072` |
+| Inkling 2 Mini with the text profile | `inkling-2-mini` | `131072` |
+
+Check the running server with `curl -fsS http://127.0.0.1:18000/v1/models`. Leave room in the context window for the reply and, for multi-token DFlash requests, seven extra verification positions.
+
+### Optional Inkling service
+
+To start Inkling automatically on Linux, save this user unit as `~/.config/systemd/user/maya-inkling.service`.
 
 ```ini
 [Unit]
@@ -310,7 +351,7 @@ Type=simple
 WorkingDirectory=%h/Projects/pproyect
 Environment=PATH=/opt/cuda/bin:/usr/local/bin:/usr/bin:/bin
 Environment=LD_LIBRARY_PATH=/opt/cuda/lib64
-ExecStart=%h/Projects/pproyect/.venv/bin/python serve/server.py --engine maya --config docs/inkling2-mini/pproyect.json --host 127.0.0.1 --port 18000
+ExecStart=%h/Projects/pproyect/pproyect.sh
 Restart=on-failure
 RestartSec=3
 
@@ -323,13 +364,13 @@ systemctl --user daemon-reload
 systemctl --user enable --now maya-inkling.service
 ```
 
-In **`Pi`** (`~/.pi/agent/models.json`), point your local provider at `http://127.0.0.1:18000/v1` with model `inkling-2-mini` and `contextWindow: 131072`.
+Before switching to Qwen4, stop the Inkling service with `systemctl --user stop maya-inkling.service`.
 
 ---
 
 ## Second engine: Qwen4-35B-A3B (`qwen4_fast_iq`)
 
-Besides Inkling, the repo ships a second engine for **Qwen4-35B-A3B** on the same 24 GB 3090: a vendored snapshot of [`chenwainuo/qwen4_fast`](https://github.com/chenwainuo/qwen4_fast) (Apache 2.0) in [`third_party/qwen4_fast/`](third_party/qwen4_fast/README.md), with a local patch adding `T=256` verification graphs in `csrc/engine_iq.cu`. It is served by [`serve/qwen4_fast_server.py`](serve/qwen4_fast_server.py), an OpenAI-compatible wrapper built for agents (Pi/T3) that handles the Qwen4 template, XML tool calls and loop guards.
+The [Qwen4 engine](third_party/qwen4_fast/README.md) is a local adaptation of [`chenwainuo/qwen4_fast`](https://github.com/chenwainuo/qwen4_fast). The [server](serve/qwen4_fast_server.py) formats prompts, parses XML tool calls and checks for loops. On the 24 GB profile, the engine caps verification at 128 positions for context windows up to 262,144 and 64 for larger windows. It leaves the `T=256` graph inactive.
 
 ```mermaid
 flowchart LR
@@ -339,16 +380,42 @@ flowchart LR
     Wrap --> Agent
 ```
 
-| Profile | Command (summary) | Context / KV | Measured on 1× RTX 3090 |
+| Profile | Server flags | Context / KV | RTX 3090 result |
 |---|---|---|---|
-| Daily driver (service) | `--max-seq 524544 --kv int8` | 512K / INT8 | ~22 GiB VRAM, 100% of experts resident |
+| Local benchmark | `--max-seq 524544 --kv int8` | 512K / INT8 | 6,669.5 input tok/s at 500,000 tokens, all 10,240 experts resident |
 | Wrapper default | `--max-seq 131072 --kv int8` | 128K / INT8 | Prefill ~5,337 tok/s (`pp8192`) |
-| Context bank | `--max-seq 1048576 --kv int4` | 1M / INT4 | 119 tok/s speculative at 1M, 135 at 512K, 168 at 256K |
+| Memory fit test | `--max-seq 1048576 --kv int4` | 1M / INT4 | [Upstream](third_party/qwen4_fast/README.md) measured 119 tok/s at 1M with speculative decoding |
 
-Short-context decode with DFlash2 (thinking ON): prose **290 tok/s**, code **337 tok/s**, short edit **654 tok/s** (4-gram + DFlash2 hybrid), all `0`-diff vs. no speculation. Raw logs in [`third_party/qwen4_fast/benchmarks/rtx3090/`](third_party/qwen4_fast/benchmarks/).
+### Editing a long prompt
+
+Send the full document with each request. When the beginning matches the previous request, the engine can restore a checkpoint and process only the remaining tokens. The closer an edit is to the end, the more work the engine can reuse.
+
+| 500,000-token order log | Tokens reused | Tokens processed | Previous build | Local build |
+|---|---:|---:|---:|---:|
+| First read | 0 | 500,000 | 80.56 s | 78.93 s |
+| One digit changed at token 469,978 | 468,992 | 31,008 | 80.49 s | 8.64 s |
+| Next edit at token 311,991 | 253,952 | 246,048 | 80.64 s | 42.48 s |
+
+Each row represents one native request per build. The previous build processed the full input every time. For each version of the log, the two builds returned the same 1,024 tokens. In a separate run, changing only the final question took **3.64 s**.
+
+With enough free VRAM, the SM86 engine processes up to six 1,024-token blocks together. At startup it checks each wider FP16 matrix multiplication against a 1,024-row reference and logs `pf_chunk` and `pf_batch`.
+
+The [upstream benchmarks](third_party/qwen4_fast/README.md) cover other workloads. They report 290 tok/s on prose, 337 tok/s on code and 654 tok/s on a short hybrid edit. The [archived RTX 3090 trials](third_party/qwen4_fast/benchmarks/rtx3090/) also include INT8 results at 256K and 512K.
+
+### Build and serve Qwen4
+
+1. Clone the repository, activate a Python environment and install the CUDA toolkit. The build below targets CUDA 12.8 or later.
+2. Install NumPy and PyTorch in that environment. The [weight packer](third_party/qwen4_fast/tools/pack_gguf_iq.py) needs both to prepare the DFlash2 drafter.
+3. From `third_party/qwen4_fast/`, follow step 1 of [the upstream quick start, section 4.5](third_party/qwen4_fast/README.md) to download and pack the GSQ-RCO IQ3_XXS weights, IQ4_NL PLE table, tokenizer and Q4 DFlash2 drafter.
+4. Return to the repository root and run the commands below.
+
+The default PLE configuration pins about 11.5 GiB of **system RAM** in addition to GPU memory. On a 24 GB card, stop any other inference engine before starting Qwen4. See the [memory notes](AGENTS.md).
 
 ```bash
-# Build the engine (multi-arch sm_86 + sm_89 + sm_120); the binary is not versioned
+# In the activated Python environment
+python -m pip install transformers tokenizers jinja2
+
+# Build the engine (multi-arch sm_86 + sm_89 + sm_120). The binary is a local build product.
 nvcc -O3 -std=c++17 --use_fast_math \
   -gencode arch=compute_86,code=sm_86 \
   -gencode arch=compute_89,code=sm_89 \
@@ -356,21 +423,25 @@ nvcc -O3 -std=c++17 --use_fast_math \
   third_party/qwen4_fast/csrc/engine_iq.cu -lcublas \
   -o third_party/qwen4_fast/qwen4_fast_iq
 
-# Serve at http://127.0.0.1:18000 (pack defaults live under ./models/qwen4_iq; override with the
-# --model/--ple/--dflash/--tokenizer flags or the QWEN4_MODELS_DIR/QWEN4_MODEL/... env vars)
+# Use the directory created by the upstream packing instructions.
+export QWEN4_MODELS_DIR="$PWD/third_party/qwen4_fast/models"
 python serve/qwen4_fast_server.py --max-seq 524544 --kv int8 --reasoning-budget-tokens 8192
 ```
 
-The weights are the **GSQ-RCO IQ3_XXS** pack packed to `.q4iq` + IQ4_NL PLE table + Q4 DFlash2 (download and packing steps in the `qwen4_fast` README, §4.5). As with everything in this repo, it needs **one resident engine at a time** in 24 GB: do not run `maya-ik2` and `qwen4_fast_iq` together (memory rules in [`AGENTS.md`](AGENTS.md)).
+If your packs are already in `./models/qwen4_iq`, skip the export. To override individual paths, use `--model`, `--ple`, `--dflash` and `--tokenizer`. In a second terminal, check `curl -fsS http://127.0.0.1:18000/health`, then [connect Pi](#systemd-service-and-pi-connection).
 
-Wrapper improvements ported from Strata's production setup (see [`docs/QWEN4-STRATA-NOTES.md`](docs/QWEN4-STRATA-NOTES.md)):
+### Request limits and tool calls
 
-- **`<think>` budget**: `reasoning_budget_tokens` (plus the `thinking_token_budget`/`thinking_budget` aliases), server default 8192. When it fills up, the thinking closes cleanly and answering continues — no 30K+ token monologues. Invalid values → `400`.
-- **Anti-CJK-leak guard**: if a Spanish reply leaks Chinese/Japanese/Korean characters the conversation never had, it retries once with steering. Per-request opt-out with your own `logit_bias`, or `"allow_cjk": true`.
-- **Honest `presence_penalty`**: the engine is greedy (`argmax`), so the effective penalty is always `0.0` — the wrapper logs this instead of pretending to apply it (the model card's 1.5 default is the root cause of the CJK leak on Strata).
+The [implementation notes in Spanish](docs/QWEN4-STRATA-NOTES.md) explain which server features came from Strata.
+
+- **Output budget** — Explicit positive `max_tokens` and `max_completion_tokens` are hard caps. When both are set the smaller one wins. Defaults are 8192 with reasoning and 4096 without it. The `reasoning_budget_tokens` default is 8192. A smaller positive reasoning budget allows the wrapper to close thinking and continue inside the total cap. The inserted closing token counts. Zero disables the reasoning budget. For example, use `max_tokens=12288` and `reasoning_budget_tokens=8192` to leave space for an answer.
+- **Context** — Each DFlash request with more than one output token needs seven additional positions for its last verification graph. The wrapper rejects overflow with HTTP 400 and `context_length_exceeded` before prefill. The JSON body limit is 32 MiB. Oversized bodies return 413. If the subprocess exits, health and generation report 503.
+- **Agent calls** — Only declared functions can become tool calls. `tool_choice` supports `auto`, `none`, `required` and a named function. The wrapper rejects the entire batch on malformed XML, missing top-level required arguments or extra keys in a closed properties list. It requests a fresh batch without forwarding the rejected XML. A second malformed batch returns a short message in automatic mode or HTTP 422 for a required or named tool. Hitting the output cap returns `length` without tool calls or retries. Clients still need to validate the full argument schema before executing a call.
+- **Retries** — Malformed calls, missing required calls, loop detection and stray CJK detection share one retry with the same effort, output cap and tools. To allow CJK, send `allow_cjk: true` or supply `logit_bias`. Usage describes the returned attempt.
+- **Scope** — This is a text-only Chat Completions adapter for the names listed by `/v1/models`. The engine uses greedy argmax. Temperature, top-p, presence penalties and logit biases do not change sampling. `stream: true` returns SSE frames after generation completes. The native protocol sends one `OUT` or `ERR` line per request.
 
 ```bash
-python -m unittest serve.test_qwen4_fast_server -v   # budget + CJK guard, no GPU
+python -m unittest serve.test_qwen4_fast_server serve.test_qwen4_protocol -v
 ```
 
 ---
@@ -398,18 +469,19 @@ python -m unittest serve.test_qwen4_fast_server -v   # budget + CJK guard, no GP
 - `IK2_SLOT_KEEP` applies to `--parallel 1` mode.
 - Supports `Maya-L-NVFP4` and `UD-Q4_K_XL` weights (not `UD-Q8_K_XL` with BF16 final layers).
 - Decode throughput drops with context depth because 8 of the 48 visits attend mostly over the global prefix.
-- The Qwen4 path (`qwen4_fast_iq --mode serve`) is *stateless*: every request re-prefills the full history (no conversation cache/parking like Strata). In 150K–300K-token agent sessions each turn pays that re-prefill; see the analysis and the alternative path in [`docs/QWEN4-STRATA-NOTES.md`](docs/QWEN4-STRATA-NOTES.md).
+- Qwen4 checks the previous request’s exact token prefix. Send the full history each time. With a 1,024-token chunk, three recent checkpoints and the raw DFlash inputs take 269 MiB. For prompts of at least 65,536 tokens the worker can also save up to four earlier checkpoints near 50%, 75%, 87.5% and 93.75% of the input. Each takes another 63 MiB above the VRAM reserve. An edit reuses the latest matching checkpoint and recomputes the suffix. Edits before the earliest checkpoint require a full prefill. With less VRAM the worker reduces the number of checkpoints, down to zero if needed. The HTTP wrapper also reuses tokenization at safe line boundaries for the supported Qwen BPE. Both the HTTP wrapper and native worker accept `--no-prefix-cache`.
 
 ---
 
 ## Origin, credits and license
 
-`pproyect` is a fork derived from:
+The Inkling engine builds on the following projects and model releases:
 - **[Project Maya](https://github.com/mw00/project-maya)** (`v1.1.70`) by Peasant Smith ([@mw00](https://github.com/mw00)) and contributors.
 - **[Strata](https://github.com/Niko1221/Strata)** by [@Niko1221](https://github.com/Niko1221).
 - **[pnll1991/maya-inkling-mini](https://github.com/pnll1991/maya-inkling-mini)** (`ik2-prefill-nvfp4` branch, base commit `2ae5a75`) and the `maya-inkling-mini` community contributors (`@cobra91`, `@PrasoonPratham`, `@ImagineNotChetng`, `@joeldeteves`, `@DeseretSaint`, `@mkultraware`).
 - **[Inkling 2 Mini](https://huggingface.co/thinkingmachines/Inkling-2-Mini)** model and drafter by Thinking Machines; GGUF quantizations by **[Unsloth](https://huggingface.co/unsloth/Inkling-2-Mini-GGUF)**.
-- Second Qwen4 engine: **[chenwainuo/qwen4_fast](https://github.com/chenwainuo/qwen4_fast)** (vendored snapshot in `third_party/qwen4_fast/`, with the local `T=256` patch), by chenwainuo and contributors; GSQ-RCO pack by alesha-pro.
+
+The independent Qwen4 engine uses **[chenwainuo/qwen4_fast](https://github.com/chenwainuo/qwen4_fast)** (vendored snapshot in `third_party/qwen4_fast/`, with the local `T=256` patch), by chenwainuo and contributors; GSQ-RCO pack by alesha-pro.
 
 The code is released under the **MIT** license ([LICENSE](LICENSE)), except for the `third_party/qwen4_fast/` snapshot under **Apache 2.0** (see its `LICENSE`). Per-model-family license texts (DeepSeek MIT, MiniMax Community, Tencent Hy, Qwen Community) live in [`licenses/`](licenses/). Model weights are under the **Apache 2.0** license.
 
@@ -417,6 +489,6 @@ The code is released under the **MIT** license ([LICENSE](LICENSE)), except for 
 
 <div align="center">
 
-<sub>Built and tuned on a single RTX 3090 · if `pproyect` helps your own hardware sing, a ⭐ on GitHub is appreciated · <a href="#pproyect">back to top ↑</a></sub>
+<sub>Tested on one 24 GB RTX 3090 · <a href="#pproyect">Back to top ↑</a></sub>
 
 </div>
