@@ -16,7 +16,14 @@ fi
 
 HOST="${PPROYECT_HOST:-127.0.0.1}"
 PORT="${PPROYECT_PORT:-18000}"
-CONFIG="${PPROYECT_CONFIG:-docs/inkling2-mini/pproyect.json}"
+CONFIG="${PPROYECT_CONFIG:-docs/inkling2-mini/pproyect-text.json}"
+# Keep existing Maya-L installations on their vision profile. The quick start
+# downloads only the UD-Q4 model and drafter, and builds no image encoder.
+if [[ -z "${PPROYECT_CONFIG:-}" && -x build-vision/bin/maya-vision &&
+      -f models/mmproj-BF16.gguf &&
+      -f models/Maya-L/Inkling-2-Mini-Uncensored-Maya-L-NVFP4.gguf ]]; then
+  CONFIG=docs/inkling2-mini/pproyect.json
+fi
 
 exec "$PY" serve/server.py \
   --engine maya \

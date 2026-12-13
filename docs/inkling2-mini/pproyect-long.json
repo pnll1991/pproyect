@@ -1,0 +1,25 @@
+{
+  "exe": "build/maya-ik2",
+  "args": [
+    "--model",
+    "models/Maya-L/Inkling-2-Mini-Uncensored-Maya-L-NVFP4.gguf",
+    "--max-context",
+    "196608",
+    "--chunk",
+    "4096"
+  ],
+  "env": {
+    "IK2_KV": "fp8",
+    "IK2_GATE_TILE": "64",
+    "IK2_GATE_BF16": "1",
+    "IK2_Q8_UNROLL": "1",
+    "IK2_BATCH_PREFILL": "1",
+    "IK2_PF_NVFP4": "1",
+    "IK2_FA_BIAS": "1",
+    "IK2_PROJ_SPLIT": "1",
+    "IK2_FA_FAST": "1"
+  },
+  "tokenizer": "ik2/tokenizer",
+  "model_name": "inkling-2-mini",
+  "deep_alias": true
+}

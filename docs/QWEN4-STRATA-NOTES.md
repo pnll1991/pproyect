@@ -58,7 +58,7 @@ de Strata para Qwen4 sin thinking. **En `pproyect` ese bug no aplica tal cual**:
 `qwen4_fast_iq` es greedy puro (`argmax` en el `lm_head`), el wrapper ignora
 `presence_penalty`/temperature/top_p y el **penalty efectivo ya es 0.0**.
 
-## 3. Brechas reales (verificadas en código, no en el post)
+## 3. Brechas detectadas antes de los cambios del 9 de diciembre
 
 1. **Sin caché de conversaciones (la brecha grande).** `qwen4_fast_iq --mode serve` es
    *stateless*: cada `REQ <max_new> <ids…>` re-prefilla el historial completo.
@@ -77,9 +77,11 @@ dictado por los 31 GiB + zram y la regla OOM de `AGENTS.md`), `STRATA_NO_ARENA_T
 `--kv-resident`/`STRATA_KV_PREFETCH` como flags sueltos (son del motor Strata/Maya,
 no existen en `qwen4_fast_iq`).
 
-## 4. Lo implementado ahora en `pproyect` (`serve/qwen4_fast_server.py`)
+## 4. Cambios del 9 de diciembre y revisión posterior
 
-Sin tocar el binario C++ ni necesitar segunda GPU:
+El primer adaptador funcionaba con el binario original. La [auditoría del 11 de diciembre](AUDITORIA.md)
+agregó controles al motor nativo, separó [el transporte](../serve/qwen4_runtime.py) de
+[la política de chat](../serve/qwen4_fast_server.py) y unificó los reintentos.
 
 - **Budget de razonamiento** (`_resolve_reasoning_budget` + `_generate_with_budget`):
   acepta `reasoning_budget_tokens` y los alias de Pi/llama.cpp/vLLM
@@ -88,24 +90,24 @@ Sin tocar el binario C++ ni necesitar segunda GPU:
   `--reasoning-budget-tokens` del wrapper; el unit `qwen4-fast.service` no lo pasa,
   así que rige el default 8192).
   Solo actúa si `budget < max_tokens`. Al llenar el budget con el `<think>` abierto,
-  cierra inyectando el id `</think>` y continúa la respuesta (una continuación
-  prompt+parcial; paga un re-prefill **solo** cuando el budget dispara). Si el motor
-  frena solo antes (EOS), no hay continuación ni costo.
+  inyecta el id `</think>` dentro del límite de salida. Si queda lugar, la continuación
+  procesa de nuevo el prompt y la parte generada. También hay una segunda pasada cuando
+  el razonamiento cerró solo pero se alcanzó ese presupuesto sin EOS. Los dos límites
+  predeterminados son 8192. Para reservar espacio de respuesta, el presupuesto de
+  razonamiento debe ser menor que el límite total.
 - **Guarda CJK** (`_cjk_leak` + retry en el handler): si la respuesta trae caracteres
   Han/Hiragana/Katakana/Hangul y la conversación no trae ninguno, reintenta **una vez**
   con nota de steering ("responder en el idioma del usuario, sin CJK"). Opt-out:
-  pedido con `logit_bias` propio o `"allow_cjk": true`. Si persiste, se devuelve tal cual
-  y queda logueado. Es un paliativo honesto, **no** el ban en el sampler de Sharker (~2%):
-  acá el costo es un reintento solo en pedidos afectados, y la tasa real de fuga en greedy
-  es baja: 0 caracteres CJK en los logs locales de benchmarks (en inglés) y
+  pedido con `logit_bias` propio o `"allow_cjk": true`. Comparte un único reintento con la
+  detección de bucles. Si persiste, se puede devolver texto CJK. Los registros históricos
+  muestran 0 caracteres CJK en los benchmarks locales en inglés y
   **0/4 respuestas** en prompts españoles sin thinking contra el motor real (9-dic-2026,
   servicio `qwen4-fast` arriba, verificado por HTTP; muestra chica, no tráfico de agentes).
 - **`presence_penalty` explícito**: si un cliente lo manda, el wrapper loguea que se ignora
   (efectivo 0.0) en vez de fingir aplicarlo.
 
-Tests: `serve/test_qwen4_fast_server.py` (12 tests, sin GPU: resolución/alias del budget,
-continuación con `run_ids` fake, detección CJK con español/ñ/¿¡/€, handler HTTP con engine
-fake para el retry y el 400). Todo verde.
+Las pruebas actuales se ejecutan con `python -m unittest serve.test_qwen4_fast_server serve.test_qwen4_protocol`.
+Cubren el presupuesto, los guardas, el protocolo de texto, el límite de contexto y la API HTTP con un proceso simulado.
 
 Verificación en GPU real (9-dic-2026, `systemctl --user start qwen4-fast.service`, smoke por
 HTTP y parada limpia después): 4 prompts en español sin thinking → 200, **0 CJK**;
@@ -121,9 +123,10 @@ budget inválido → 400 sin generar; `presence_penalty=1.5` → logueado como i
    el top-16 del drafter, recompilar y re-medir paridad/velocidad en GPU. Hacerlo a ciegas
    desde el wrapper no es posible (el protocolo `REQ` actual no lleva sampling).
    Solo vale la pena si el log del §4 muestra fugas reales en tráfico de agentes.
-2. **Sesiones largas sin re-prefill**: dos caminos —
-   (a) snapshot/restore de KV+GDN en `qwen4_fast_iq` (el motor ya guarda buffers de rollback
-   para especulación; un *parking* de sesión padre estilo Sharker es trabajo C++ serio), o
+2. **Alternar entre sesiones largas.** Desde el 12 de diciembre el motor conserva
+   [un prefijo por proceso](AUDITORIA.md#qwen4-prefijos-compartidos). Una solicitud
+   que lo invalida obliga a volver a procesar la entrada. Para conservar varias
+   sesiones se podría (a) almacenar varias copias de KV y del estado recurrente, o
    (b) evaluar **Strata** (fork `alesha-pro/Strata`, público) como motor Qwen4 en
    esta misma 1×3090: IQ3_XXS/IQ4_XS (no Q8), KV int8 256K–512K, caché de conversaciones con
    `--conversation-cache-min-tokens 4096`, `--mtp-draft-vocab` latin, y en su

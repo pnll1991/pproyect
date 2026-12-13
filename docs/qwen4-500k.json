@@ -1,0 +1,473 @@
+{
+  "date": "2026-12-11",
+  "model": "qwen4-35b-a3b-obliterated",
+  "binary_sha256": "5a23bb9a5032789b698687cdf10d784ef960dd295a2d900aeb2b4724ea2a63e4",
+  "kv": "int8",
+  "dflash": "DFlash2 Q4",
+  "max_seq": 524544,
+  "max_new_at_500000": 24537,
+  "temperature": 0,
+  "reasoning_effort": "off",
+  "gpu": "NVIDIA GeForce RTX 3090",
+  "driver": "620.85.02",
+  "power_limit_w": 310,
+  "telemetry_period_ms": 500,
+  "telemetry_scope": "whole device during each HTTP request",
+  "folio_position_basis": "0-based index of first token in each folio number, including the chat template",
+  "http_runs": [
+    {
+      "corpus": "source",
+      "request_sha256": "2050c3a748d2948a033a9b41c0c809778f676305da0355b642e87e4bc8eb84e1",
+      "request_bytes": 1482445,
+      "start_local": "2026-12-11T20:41:45-03:00",
+      "http_status": 200,
+      "prompt_tokens": 500000,
+      "output_limit": 384,
+      "http_output_tokens": 145,
+      "native_output_tokens": 146,
+      "finish_reason": "stop",
+      "elapsed_s": 158.391,
+      "prefill_tok_s": 3200.1,
+      "prefill_s_estimate": 156.245,
+      "decode_tok_s": 203.5,
+      "decode_s_estimate": 0.713,
+      "average_accept": 3.92,
+      "native_record": "[SERVE] prompt=500000 out=146 | 203.5 tok/s | avg_accept=3.92 | pf=3200.1 tok/s",
+      "gpu": {
+        "samples": 317,
+        "peak_used_mib": 22818,
+        "min_free_mib": 1320,
+        "median_gpu_pct": 100.0,
+        "mean_gpu_pct": 99.0,
+        "peak_temp_c": 75.22,
+        "mean_power_w": 301.7,
+        "peak_power_w": 309.51
+      },
+      "correct": 12,
+      "order_correct": true,
+      "checks": [
+        {
+          "name": "SIERRA",
+          "position": 449978,
+          "expected": "47233203",
+          "reported": "47233203",
+          "correct": true
+        },
+        {
+          "name": "DELTA",
+          "position": 548,
+          "expected": "17048820",
+          "reported": "17048820",
+          "correct": true
+        },
+        {
+          "name": "CIELO",
+          "position": 149998,
+          "expected": "14607742",
+          "reported": "14607742",
+          "correct": true
+        },
+        {
+          "name": "ROBLE",
+          "position": 99980,
+          "expected": "66157068",
+          "reported": "66157068",
+          "correct": true
+        },
+        {
+          "name": "CAUCE",
+          "position": 299981,
+          "expected": "57510118",
+          "reported": "57510118",
+          "correct": true
+        },
+        {
+          "name": "BRISA",
+          "position": 199989,
+          "expected": "74054240",
+          "reported": "74054240",
+          "correct": true
+        },
+        {
+          "name": "LUNA",
+          "position": 349997,
+          "expected": "30927722",
+          "reported": "30927722",
+          "correct": true
+        },
+        {
+          "name": "OLMO",
+          "position": 399990,
+          "expected": "93425195",
+          "reported": "93425195",
+          "correct": true
+        },
+        {
+          "name": "AMBAR",
+          "position": 498990,
+          "expected": "39546365",
+          "reported": "39546365",
+          "correct": true
+        },
+        {
+          "name": "NORTE",
+          "position": 250003,
+          "expected": "59696241",
+          "reported": "59696241",
+          "correct": true
+        },
+        {
+          "name": "PUMA",
+          "position": 25006,
+          "expected": "69337168",
+          "reported": "69337168",
+          "correct": true
+        },
+        {
+          "name": "TRIGO",
+          "position": 49982,
+          "expected": "45298662",
+          "reported": "45298662",
+          "correct": true
+        }
+      ],
+      "response_text_sha256": "2279d916ef91138b2256ccc717b0a9a33b7b8487d0656375596770650ff0e57f",
+      "answer_folios": [
+        "SIERRA=47233203",
+        "DELTA=17048820",
+        "CIELO=14607742",
+        "ROBLE=66157068",
+        "CAUCE=57510118",
+        "BRISA=74054240",
+        "LUNA=30927722",
+        "OLMO=93425195",
+        "AMBAR=39546365",
+        "NORTE=59696241",
+        "PUMA=69337168",
+        "TRIGO=45298662"
+      ],
+      "fixture_seed": 912401,
+      "sources": [
+        "src/ik2/ik2_kernels.cu",
+        "tests/ik2_kernels_test.cu",
+        "src/ds4/ds4_kernels.cu",
+        "src/ds4/ds4_model.cu"
+      ]
+    },
+    {
+      "corpus": "orders",
+      "request_sha256": "8021269284d8d09304f214ea50be1177ceb46bd12c044d8d90f79034f94fe3f1",
+      "request_bytes": 1119891,
+      "start_local": "2026-12-11T20:44:28-03:00",
+      "http_status": 200,
+      "prompt_tokens": 500000,
+      "output_limit": 1024,
+      "http_output_tokens": 1024,
+      "native_output_tokens": 1024,
+      "finish_reason": "length",
+      "elapsed_s": 167.324,
+      "prefill_tok_s": 3090.9,
+      "prefill_s_estimate": 161.765,
+      "decode_tok_s": 237.2,
+      "decode_s_estimate": 4.313,
+      "average_accept": 4.15,
+      "native_record": "[SERVE] prompt=500000 out=1024 | 237.2 tok/s | avg_accept=4.15 | pf=3090.9 tok/s",
+      "gpu": {
+        "samples": 334,
+        "peak_used_mib": 22911,
+        "min_free_mib": 1227,
+        "median_gpu_pct": 100.0,
+        "mean_gpu_pct": 99.3,
+        "peak_temp_c": 74.66,
+        "mean_power_w": 303.3,
+        "peak_power_w": 309.52
+      },
+      "correct": 12,
+      "order_correct": true,
+      "checks": [
+        {
+          "name": "LUNA",
+          "position": 469978,
+          "expected": "79724054",
+          "reported": "79724054",
+          "correct": true
+        },
+        {
+          "name": "SIERRA",
+          "position": 32501,
+          "expected": "10897076",
+          "reported": "10897076",
+          "correct": true
+        },
+        {
+          "name": "ROBLE",
+          "position": 311991,
+          "expected": "62317324",
+          "reported": "62317324",
+          "correct": true
+        },
+        {
+          "name": "CAUCE",
+          "position": 497587,
+          "expected": "40260460",
+          "reported": "40260460",
+          "correct": true
+        },
+        {
+          "name": "NORTE",
+          "position": 212485,
+          "expected": "87209014",
+          "reported": "87209014",
+          "correct": true
+        },
+        {
+          "name": "AMBAR",
+          "position": 114981,
+          "expected": "29290184",
+          "reported": "29290184",
+          "correct": true
+        },
+        {
+          "name": "CIELO",
+          "position": 1584,
+          "expected": "15010333",
+          "reported": "15010333",
+          "correct": true
+        },
+        {
+          "name": "DELTA",
+          "position": 380006,
+          "expected": "79901574",
+          "reported": "79901574",
+          "correct": true
+        },
+        {
+          "name": "PUMA",
+          "position": 174995,
+          "expected": "30282395",
+          "reported": "30282395",
+          "correct": true
+        },
+        {
+          "name": "BRISA",
+          "position": 65452,
+          "expected": "62485600",
+          "reported": "62485600",
+          "correct": true
+        },
+        {
+          "name": "OLMO",
+          "position": 262188,
+          "expected": "90656680",
+          "reported": "90656680",
+          "correct": true
+        },
+        {
+          "name": "TRIGO",
+          "position": 422984,
+          "expected": "13270296",
+          "reported": "13270296",
+          "correct": true
+        }
+      ],
+      "response_text_sha256": "71d6a4d9588c22331f05576e11c43474667e0866d5758a749a8302fa748ca858",
+      "answer_folios": [
+        "LUNA=79724054",
+        "SIERRA=10897076",
+        "ROBLE=62317324",
+        "CAUCE=40260460",
+        "NORTE=87209014",
+        "AMBAR=29290184",
+        "CIELO=15010333",
+        "DELTA=79901574",
+        "PUMA=30282395",
+        "BRISA=62485600",
+        "OLMO=90656680",
+        "TRIGO=13270296"
+      ],
+      "fixture_seed": 584130,
+      "record_seed": 3596
+    }
+  ],
+  "native_comparison": {
+    "corpus": "orders",
+    "prompt_tokens": 500000,
+    "prompt_ids_sha256": "7371fc007565febbb3c27f11f520a5e765cd06d82eac40ab175e35b749609cab",
+    "mode": "hybrid-both",
+    "no_speculation": {
+      "count": 1024,
+      "ids_sha256": "222a6eb47b2afce43f4d58f87f4d0f2423c27aed8e7870cdc3b3ff41bb85c579",
+      "prefill_tok_s": 3400.3,
+      "prefill_s": 147.044,
+      "decode_tok_s": 126.6,
+      "decode_s_estimate": 8.081,
+      "matches_http_text": false,
+      "matches_repeat_text": false,
+      "text_sha256": "9bbdb18fc99efb2b96713d3db293246298650b2bf0b7b37cf4e786dc785d68be",
+      "correct_folios": 12,
+      "folio_order_correct": true
+    },
+    "hybrid": {
+      "count": 1024,
+      "ids_sha256": "2c1c938928daa5748775520551c6ad8a2a90cb1be9335c1255e7e2f93cd2943f",
+      "prefill_tok_s": 3374.2,
+      "prefill_s": 148.185,
+      "decode_tok_s": 224.9,
+      "decode_s_estimate": 4.549,
+      "matches_http_text": false,
+      "matches_repeat_text": true,
+      "text_sha256": "cca30d2d95098d275f5502474e60b037336c3feacb28e9761f09c5fea96b7396",
+      "correct_folios": 12,
+      "folio_order_correct": true
+    },
+    "positions_equal": 176,
+    "mismatches": 848,
+    "first_difference": {
+      "output_token_number": 166,
+      "reference_id": 318,
+      "hybrid_id": 271,
+      "reference_text": " (",
+      "hybrid_text": "\n\n"
+    },
+    "decode_ratio": 1.776,
+    "equal_prefix_length": 165,
+    "reference_heading": "## Programa Python (solo biblioteca estándar)",
+    "hybrid_heading": "## Programa Python",
+    "native_result_line": "[PARITY]  165/1024 exact match (DIFF)",
+    "resident_experts": 10240,
+    "prefill_chunk": 1024,
+    "peak_device_mib": 23003
+  },
+  "frontend_prompt_verification": {
+    "transformers": "5.27.1",
+    "tokenizers": "0.23.3",
+    "jinja2": "3.1.6",
+    "same": true,
+    "server_prompt_id_count": 500000,
+    "prompt_ids_sha256": "7371fc007565febbb3c27f11f520a5e765cd06d82eac40ab175e35b749609cab"
+  },
+  "http_repeat_after_restart": {
+    "corpus": "repeat",
+    "request_sha256": "8021269284d8d09304f214ea50be1177ceb46bd12c044d8d90f79034f94fe3f1",
+    "request_bytes": 1119891,
+    "start_local": "2026-12-11T20:54:15-03:00",
+    "http_status": 200,
+    "prompt_tokens": 500000,
+    "output_limit": 1024,
+    "http_output_tokens": 1024,
+    "native_output_tokens": 1024,
+    "finish_reason": "length",
+    "elapsed_s": 153.375,
+    "prefill_tok_s": 3385.6,
+    "prefill_s_estimate": 147.684,
+    "decode_tok_s": 225.5,
+    "decode_s_estimate": 4.537,
+    "average_accept": 3.81,
+    "native_record": "[SERVE] prompt=500000 out=1024 | 225.5 tok/s | avg_accept=3.81 | pf=3385.6 tok/s",
+    "gpu": {
+      "samples": 307,
+      "peak_used_mib": 22915,
+      "min_free_mib": 1223,
+      "median_gpu_pct": 100.0,
+      "mean_gpu_pct": 99.0,
+      "peak_temp_c": 75.22,
+      "mean_power_w": 303.3,
+      "peak_power_w": 310.18
+    },
+    "correct": 12,
+    "order_correct": true,
+    "checks": [
+      {
+        "name": "LUNA",
+        "position": 469978,
+        "expected": "79724054",
+        "reported": "79724054",
+        "correct": true
+      },
+      {
+        "name": "SIERRA",
+        "position": 32501,
+        "expected": "10897076",
+        "reported": "10897076",
+        "correct": true
+      },
+      {
+        "name": "ROBLE",
+        "position": 311991,
+        "expected": "62317324",
+        "reported": "62317324",
+        "correct": true
+      },
+      {
+        "name": "CAUCE",
+        "position": 497587,
+        "expected": "40260460",
+        "reported": "40260460",
+        "correct": true
+      },
+      {
+        "name": "NORTE",
+        "position": 212485,
+        "expected": "87209014",
+        "reported": "87209014",
+        "correct": true
+      },
+      {
+        "name": "AMBAR",
+        "position": 114981,
+        "expected": "29290184",
+        "reported": "29290184",
+        "correct": true
+      },
+      {
+        "name": "CIELO",
+        "position": 1584,
+        "expected": "15010333",
+        "reported": "15010333",
+        "correct": true
+      },
+      {
+        "name": "DELTA",
+        "position": 380006,
+        "expected": "79901574",
+        "reported": "79901574",
+        "correct": true
+      },
+      {
+        "name": "PUMA",
+        "position": 174995,
+        "expected": "30282395",
+        "reported": "30282395",
+        "correct": true
+      },
+      {
+        "name": "BRISA",
+        "position": 65452,
+        "expected": "62485600",
+        "reported": "62485600",
+        "correct": true
+      },
+      {
+        "name": "OLMO",
+        "position": 262188,
+        "expected": "90656680",
+        "reported": "90656680",
+        "correct": true
+      },
+      {
+        "name": "TRIGO",
+        "position": 422984,
+        "expected": "13270296",
+        "reported": "13270296",
+        "correct": true
+      }
+    ],
+    "response_text_sha256": "cca30d2d95098d275f5502474e60b037336c3feacb28e9761f09c5fea96b7396",
+    "same_text_as_before_restart": false
+  },
+  "service_after_test": {
+    "health": "ok",
+    "chat_probe": "42",
+    "restarts_since_start": 0
+  }
+}

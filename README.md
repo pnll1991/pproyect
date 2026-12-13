@@ -15,7 +15,7 @@
 
 ## Qwen4 on one 24 GB RTX 3090
 
-We placed 12 reference numbers throughout a synthetic order log and asked Qwen4 to return them in a specific order. **It got all 12 right.** Reading all 500,000 input tokens took **74.97 seconds** with no cached prefix.
+We placed 12 reference numbers throughout a [synthetic order log](tests/qwen4_500k.py) and asked Qwen4 to return them in a specific order. **It got all 12 right.** Reading all 500,000 input tokens took **74.97 seconds** with no cached prefix.
 
 | Stage | Tokens | Throughput |
 | :--- | ---: | ---: |
@@ -26,7 +26,7 @@ We placed 12 reference numbers throughout a synthetic order log and asked Qwen4 
 
 This was one run of the native engine on December 12, 2026, with the model already loaded. Prefill includes the first output token. The total includes sending input IDs and receiving the response. All 1,024 output tokens matched the reference.
 
-[Build and serve Qwen4](#second-engine-qwen4-35b-a3b-qwen4_fast_iq) · [What happens after an edit?](#editing-a-long-prompt)
+[Raw measurements](docs/qwen4-3090-history.json) (`history[3]`) · [Build and serve Qwen4](#second-engine-qwen4-35b-a3b-qwen4_fast_iq) · [What happens after an edit?](#editing-a-long-prompt)
 
 ## Choose an engine
 
@@ -34,7 +34,7 @@ Run **one engine at a time** on the reference GPU (`sm_86`). Each has its own bu
 
 ### Qwen4-35B-A3B
 
-`qwen4_fast_iq` builds on [chenwainuo/qwen4_fast](https://github.com/chenwainuo/qwen4_fast) and uses DFlash2 for speculative decoding. The [Chat Completions server](serve/qwen4_fast_server.py) validates tool calls and detects repeated calls. You can connect it to Pi in T3 Code.
+`qwen4_fast_iq` builds on [chenwainuo/qwen4_fast](https://github.com/chenwainuo/qwen4_fast) and uses DFlash2 for speculative decoding. The [Chat Completions server](serve/qwen4_fast_server.py) provides live incremental SSE streaming and cancellation, zero-extra-VRAM KV-head prefix shielding (`--prefix-cache-min-tokens`), native GPU CJK masking, seeded sampling, XML tool-call validation and loop detection. You can connect it to Pi in T3 Code.
 
 [Setup and context profiles](#second-engine-qwen4-35b-a3b-qwen4_fast_iq) · [Implementation notes](docs/QWEN4-STRATA-NOTES.md)
 
@@ -44,7 +44,7 @@ Run **one engine at a time** on the reference GPU (`sm_86`). Each has its own bu
 
 [Quick start](#quick-start) · [Performance](#measured-performance-before-vs-after-rtx-3090) · [Parity tests](#parity-determinism-and-test-verification) · [Architecture](#architecture)
 
-> **Verification status** — The speed, power, register and parity figures in this README describe earlier builds and specific workloads. Changes to the verifier and prefill buffers require a fresh GPU run before applying those figures to the current source.
+> **Verification status** — The speed, power, register and parity figures in this README describe earlier builds and specific workloads. Changes to the verifier and prefill buffers require a fresh GPU run before applying those figures to the current source. See the [audit, design decisions and release checks (Spanish)](docs/AUDITORIA.md).
 
 ## At a glance
 
@@ -54,7 +54,7 @@ Run **one engine at a time** on the reference GPU (`sm_86`). Each has its own bu
 | **Selected workloads** | **441.8 tok/s** on a code edit with hybrid speculation | [Upstream results](third_party/qwen4_fast/README.md) of **654 tok/s** on a short edit and **168 tok/s** at 256K |
 | **Context** | 131,072 tokens with FP8 KV or 196,608 without the drafter | 512K INT8 · 1M INT4 (fit test only) |
 | **Parity** | KL `0.0 / 0.0 / 0.0`, `512/512` greedy | `0`-diff speculative vs plain |
-| **Serving** | OpenAI + Anthropic `/v1`, Pi-ready | OpenAI-compatible agent wrapper (thinking budget + CJK guard) |
+| **Serving** | OpenAI + Anthropic `/v1`, Pi-ready | OpenAI-compatible SSE streaming/cancel, KV-head shield, native GPU CJK mask & seeded sampling |
 | **Deep dive** | [Performance](#measured-performance-before-vs-after-rtx-3090) · [What changes](#what-changes-in-pproyect) | [Second engine](#second-engine-qwen4-35b-a3b-qwen4_fast_iq) |
 
 ### Inkling 2 Mini benchmark summary
@@ -303,9 +303,9 @@ python tools/strata_tokenizer.py \
   --check
 ```
 
-The launcher uses the 131072-token text profile with the two files above. It preserves the [Maya-L vision profile](docs/inkling2-mini/pproyect.json) when `models/Maya-L/Inkling-2-Mini-Uncensored-Maya-L-NVFP4.gguf`, `models/mmproj-BF16.gguf` and executable `build-vision/bin/maya-vision` are all present. Set `PPROYECT_CONFIG` or pass `--config` to pin a profile.
+The launcher uses [the 131072-token text profile](docs/inkling2-mini/pproyect-text.json) with the two files above. It preserves the [Maya-L vision profile](docs/inkling2-mini/pproyect.json) when `models/Maya-L/Inkling-2-Mini-Uncensored-Maya-L-NVFP4.gguf`, `models/mmproj-BF16.gguf` and executable `build-vision/bin/maya-vision` are all present. Set `PPROYECT_CONFIG` or pass `--config` to pin a profile.
 
-For text sessions starting around 120,000 tokens, the Maya-L NVFP4 long-context profile reserves **196,608 tokens** for the rendered prompt and reply together. It requires the Maya-L NVFP4 file above and the Inkling tokenizer. The 131,072-token profiles stop drafting at 65,536 tokens. The long profile leaves the drafter unloaded and uses that GPU memory for a larger FP8 KV cache. A rendered prompt of 120,000 tokens leaves 76,608 for the reply. Start it on a free GPU with `./pproyect.sh --config docs/inkling2-mini/pproyect-long.json` and set your client's context window to `196608`.
+For text sessions starting around 120,000 tokens, the [Maya-L NVFP4 long-context profile](docs/inkling2-mini/pproyect-long.json) reserves **196,608 tokens** for the rendered prompt and reply together. It requires the Maya-L NVFP4 file above and the Inkling tokenizer. The 131,072-token profiles stop drafting at 65,536 tokens. The long profile leaves the drafter unloaded and uses that GPU memory for a larger FP8 KV cache. A rendered prompt of 120,000 tokens leaves 76,608 for the reply. Start it on a free GPU with `./pproyect.sh --config docs/inkling2-mini/pproyect-long.json` and set your client's context window to `196608`.
 
 ### 4. Test and start the server
 
@@ -374,9 +374,9 @@ The [Qwen4 engine](third_party/qwen4_fast/README.md) is a local adaptation of [`
 
 ```mermaid
 flowchart LR
-    Agent["Agent (Pi / T3 Code)"] --> Wrap["serve/qwen4_fast_server.py<br/>template · tool-calls · loop guard<br/>think budget · CJK guard"]
-    Wrap -->|"REQ ids"| Engine["qwen4_fast_iq<br/>IQ3_XXS + PLE + DFlash2"]
-    Engine -->|"verify (0-diff)"| Wrap
+    Agent["Agent (Pi / T3 Code)"] --> Wrap["serve/qwen4_fast_server.py<br/>template · live SSE/cancel · tool-calls<br/>loop & CJK mask · seeded sampler"]
+    Wrap -->|"SREQ / CANCEL"| Engine["qwen4_fast_iq<br/>IQ3_XXS + PLE (uva/mmap) + DFlash2 + CJK mask"]
+    Engine -->|"PRG / TOK / END (0-diff)"| Wrap
     Wrap --> Agent
 ```
 
@@ -396,7 +396,7 @@ Send the full document with each request. When the beginning matches the previou
 | One digit changed at token 469,978 | 468,992 | 31,008 | 80.49 s | 8.64 s |
 | Next edit at token 311,991 | 253,952 | 246,048 | 80.64 s | 42.48 s |
 
-Each row represents one native request per build. The previous build processed the full input every time. For each version of the log, the two builds returned the same 1,024 tokens. In a separate run, changing only the final question took **3.64 s**.
+Each row represents one native request per build. The previous build processed the full input every time. For each version of the log, the two builds returned the same 1,024 tokens. In a separate run, changing only the final question took **3.64 s**. See the [measurements](docs/qwen4-3090-history.json) and [test procedure in Spanish](docs/AUDITORIA.md#qwen4-en-la-rtx-3090).
 
 With enough free VRAM, the SM86 engine processes up to six 1,024-token blocks together. At startup it checks each wider FP16 matrix multiplication against a 1,024-row reference and logs `pf_chunk` and `pf_batch`.
 
@@ -409,7 +409,7 @@ The [upstream benchmarks](third_party/qwen4_fast/README.md) cover other workload
 3. From `third_party/qwen4_fast/`, follow step 1 of [the upstream quick start, section 4.5](third_party/qwen4_fast/README.md) to download and pack the GSQ-RCO IQ3_XXS weights, IQ4_NL PLE table, tokenizer and Q4 DFlash2 drafter.
 4. Return to the repository root and run the commands below.
 
-The default PLE configuration pins about 11.5 GiB of **system RAM** in addition to GPU memory. On a 24 GB card, stop any other inference engine before starting Qwen4. See the [memory notes](AGENTS.md).
+The default `--ple-io uva` configuration pins about 11.5 GiB of **system RAM** in addition to GPU memory. Add `--ple-io mmap` as an opt-in low-RAM mode (`~1.3 GB VmRSS`, saving ~10.6 GiB of host RAM and cutting startup from `26.0 s` to `12.0 s` with `0-diff` parity, at `34–42%` lower decode throughput). On a 24 GB card, stop any other inference engine before starting Qwen4. See the [memory notes](AGENTS.md).
 
 ```bash
 # In the activated Python environment
@@ -420,12 +420,12 @@ nvcc -O3 -std=c++17 --use_fast_math \
   -gencode arch=compute_86,code=sm_86 \
   -gencode arch=compute_89,code=sm_89 \
   -gencode arch=compute_120,code=sm_120 \
-  third_party/qwen4_fast/csrc/engine_iq.cu -lcublas \
+  third_party/qwen4_fast/csrc/engine_iq.cu -lcublas -lpthread \
   -o third_party/qwen4_fast/qwen4_fast_iq
 
 # Use the directory created by the upstream packing instructions.
 export QWEN4_MODELS_DIR="$PWD/third_party/qwen4_fast/models"
-python serve/qwen4_fast_server.py --max-seq 524544 --kv int8 --reasoning-budget-tokens 8192
+python serve/qwen4_fast_server.py --max-seq 524544 --kv int8 --prefix-cache-min-tokens 4096 --reasoning-budget-tokens 8192
 ```
 
 If your packs are already in `./models/qwen4_iq`, skip the export. To override individual paths, use `--model`, `--ple`, `--dflash` and `--tokenizer`. In a second terminal, check `curl -fsS http://127.0.0.1:18000/health`, then [connect Pi](#systemd-service-and-pi-connection).
@@ -437,8 +437,9 @@ The [implementation notes in Spanish](docs/QWEN4-STRATA-NOTES.md) explain which 
 - **Output budget** — Explicit positive `max_tokens` and `max_completion_tokens` are hard caps. When both are set the smaller one wins. Defaults are 8192 with reasoning and 4096 without it. The `reasoning_budget_tokens` default is 8192. A smaller positive reasoning budget allows the wrapper to close thinking and continue inside the total cap. The inserted closing token counts. Zero disables the reasoning budget. For example, use `max_tokens=12288` and `reasoning_budget_tokens=8192` to leave space for an answer.
 - **Context** — Each DFlash request with more than one output token needs seven additional positions for its last verification graph. The wrapper rejects overflow with HTTP 400 and `context_length_exceeded` before prefill. The JSON body limit is 32 MiB. Oversized bodies return 413. If the subprocess exits, health and generation report 503.
 - **Agent calls** — Only declared functions can become tool calls. `tool_choice` supports `auto`, `none`, `required` and a named function. The wrapper rejects the entire batch on malformed XML, missing top-level required arguments or extra keys in a closed properties list. It requests a fresh batch without forwarding the rejected XML. A second malformed batch returns a short message in automatic mode or HTTP 422 for a required or named tool. Hitting the output cap returns `length` without tool calls or retries. Clients still need to validate the full argument schema before executing a call.
-- **Retries** — Malformed calls, missing required calls, loop detection and stray CJK detection share one retry with the same effort, output cap and tools. To allow CJK, send `allow_cjk: true` or supply `logit_bias`. Usage describes the returned attempt.
-- **Scope** — This is a text-only Chat Completions adapter for the names listed by `/v1/models`. The engine uses greedy argmax. Temperature, top-p, presence penalties and logit biases do not change sampling. `stream: true` returns SSE frames after generation completes. The native protocol sends one `OUT` or `ERR` line per request.
+- **Retries and native CJK mask** — Malformed calls, missing required calls and loop detection share one retry with the same effort, output cap and tools. By default `qwen4_fast_server.py` also builds and passes a 31 KiB `--ban-mask` (`3,247/15,520` full-skip 100%-CJK tiles, `+3.63%` decode throughput, `0` CJK leaks) to block stray CJK natively in GPU kernels unless `allow_cjk: true` is sent. Usage describes the returned attempt.
+- **Streaming, cancellation and KV-head shield** — This is a text-only Chat Completions adapter for the names listed by `/v1/models`. `stream: true` emits real incremental SSE deltas (`0.045 s` to first chunk in live verification, with UTF-8 and tag holdback plus `: prefill` keepalives) and cancels mid-prefill or mid-decode runs on client disconnect (`CANCEL`, `230.6 ms`) over `SREQ`/`PRG`/`TOK`/`END` (legacy `REQ`/`OUT` preserved). `--prefix-cache-min-tokens 4096` shields cached `>= 4K` sessions from eviction by short `< 4K` unrelated probes with zero extra VRAM (preserving `cached=119808` in `46.96 ms`, `0-diff`, across a 500-token probe).
+- **Sampling scope** — `temperature`, `top_k`, `top_p`, `min_p`, `repetition_penalty`, `presence_penalty` and `seed` run on the exact B=1 logits path (`139.9 tok/s`, deterministic per seed), while `temperature=0` keeps the DFlash2 CUDA Graph path; `logit_bias` remains unsupported.
 
 ```bash
 python -m unittest serve.test_qwen4_fast_server serve.test_qwen4_protocol -v
@@ -469,7 +470,7 @@ python -m unittest serve.test_qwen4_fast_server serve.test_qwen4_protocol -v
 - `IK2_SLOT_KEEP` applies to `--parallel 1` mode.
 - Supports `Maya-L-NVFP4` and `UD-Q4_K_XL` weights (not `UD-Q8_K_XL` with BF16 final layers).
 - Decode throughput drops with context depth because 8 of the 48 visits attend mostly over the global prefix.
-- Qwen4 checks the previous request’s exact token prefix. Send the full history each time. With a 1,024-token chunk, three recent checkpoints and the raw DFlash inputs take 269 MiB. For prompts of at least 65,536 tokens the worker can also save up to four earlier checkpoints near 50%, 75%, 87.5% and 93.75% of the input. Each takes another 63 MiB above the VRAM reserve. An edit reuses the latest matching checkpoint and recomputes the suffix. Edits before the earliest checkpoint require a full prefill. With less VRAM the worker reduces the number of checkpoints, down to zero if needed. The HTTP wrapper also reuses tokenization at safe line boundaries for the supported Qwen BPE. Both the HTTP wrapper and native worker accept `--no-prefix-cache`.
+- Qwen4 checks the previous request’s exact token prefix. Send the full history each time. With a 1,024-token chunk, three recent checkpoints and the raw DFlash inputs take 269 MiB. For prompts of at least 65,536 tokens the worker can also save up to four earlier checkpoints near 50%, 75%, 87.5% and 93.75% of the input. Each takes another 63 MiB above the VRAM reserve. An edit reuses the latest matching checkpoint and recomputes the suffix. Edits before the earliest checkpoint require a full prefill. With less VRAM the worker reduces the number of checkpoints, down to zero if needed. Enabling `--prefix-cache-min-tokens 4096` shields cached long sessions from eviction by unrelated `< 4K` probes with zero extra VRAM. The HTTP wrapper also reuses tokenization at safe line boundaries for the supported Qwen BPE. Both the HTTP wrapper and native worker accept `--no-prefix-cache`. See [GPU measurements and limits](docs/AUDITORIA.md#qwen4-en-la-rtx-3090).
 
 ---
 

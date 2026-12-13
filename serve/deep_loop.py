@@ -1,7 +1,10 @@
 """serve/deep_loop.py - DeepConf + Best-of-N + Verifier test-time compute loop (`<model>-deep`).
 
 Combines native GPU top-k logprobs from `maya-ik2` with Meta AI / UCSD DeepConf (ICLR 2026)
-and empirical Best-of-3 + Verifier test-time scaling calibrated on Inkling-2-Mini:
+and Best-of-3 + Verifier test-time scaling on Inkling-2-Mini.
+
+Historical calibration notes. The per-example data is not checked in. These
+numbers have not been reproduced with the current candidate selection rules.
   - Greedy baseline (temp=0.0, 1 pass):      74.29% (MMLU-Pro paired A/B, N=70)
   - Official sampling (temp=1.0, 1 pass):    76.29% (+2.0 pts)
   - Best-of-3 majority vote (temp=1.0):      78.57% (+4.3 pts)
@@ -16,7 +19,7 @@ How v3 DeepConf works:
      128-token sliding window (`min_group_conf`, DeepConf's Lowest Group Confidence).
   4. **DeepConf-online early abort:** once a prior pass completes cleanly with reference
      confidence `ref_conf`, any subsequent pass whose 128-token window drops below
-     `abort_ratio * ref_conf` after warmup (256 tokens) is aborted immediately via a per-pass
+     `abort_ratio * ref_conf` after warmup (512 tokens by default) is aborted via a per-pass
      cancel handle — stopping low-confidence / spiraling traces mid-stream.
   5. **DeepConf-offline confidence-weighted voting:** surviving completed candidates vote
      weighted by `min_group_conf`. Unanimous surviving candidates skip the Verifier; on tool
@@ -29,6 +32,7 @@ from __future__ import annotations
 
 from collections import Counter, deque
 from dataclasses import dataclass, field
+from pathlib import Path
 import json
 import math
 import os
@@ -58,7 +62,7 @@ DEEPCONF_ABORT_RATIO = 0.78
 DEEPCONF_LP_FLOOR = -20.0
 DEEPCONF_MIN_WEIGHT = 0.05
 
-_MC_RE = re.compile(r"answer\s+is\s*[:*]*\s*\(?([A-J])\)?[\*\.]?", re.IGNORECASE)
+_MC_RE = re.compile(r"\banswer\s+is\b[\s:*]*\(?([A-J])\)?[.*!\s]*\Z", re.IGNORECASE)
 _BOXED_RE = re.compile(r"\\boxed\{([^{}]{1,120})\}")
 
 
@@ -251,7 +255,6 @@ class Candidate:
     content: str = ""
     reasoning: str = ""
     tool_calls: list[Any] = field(default_factory=list)
-    events: list[Event] = field(default_factory=list)
     finish: str = "stop"
     completion_tokens: int = 0
     prompt_tokens: int = 0
@@ -317,7 +320,7 @@ def _candidate_weight(cand: Candidate, use_conf: bool) -> float:
 
 
 def _is_usable(cand: Candidate) -> bool:
-    return (not cand.aborted) and (bool(cand.content and cand.content.strip()) or bool(cand.tool_calls))
+    return not cand.aborted and cand.finish == "stop" and bool(cand.content.strip() or cand.tool_calls)
 
 
 def pick_best_candidate(cands: list[Candidate], preferred_key: tuple[str, Any] | None = None) -> Candidate:
@@ -354,14 +357,12 @@ def select_majority_candidate(cands: list[Candidate]) -> tuple[Candidate, bool, 
     """DeepConf confidence-weighted vote over surviving usable candidates.
 
     Returns `(best_candidate, is_unanimous, winning_key)`.
-    Truncated empty passes (`content == ""` and no tool calls) and online-aborted passes are excluded
-    from the quorum when at least one usable candidate exists, preventing empty truncations from
-    triggering unnecessary Verifier passes.
+    Only complete non-empty passes vote. If none finished, keep partial text with its finish reason.
     When no candidate carries logprob confidence, reduces identically to unweighted majority vote.
     """
     surviving = [c for c in cands if _is_usable(c)]
     if not surviving:
-        surviving = [c for c in cands if not c.aborted] or cands
+        return pick_best_candidate([c for c in cands if not c.aborted] or cands), False, None
 
     use_conf = any(c.min_group_conf is not None and c.confidence_tokens > 0 for c in surviving)
     keys = [extract_consensus_key(c) for c in surviving]
@@ -505,6 +506,7 @@ def _collect_run(
     abort_threshold: float | None = None,
     abort_warmup: int = DEEPCONF_WARMUP,
     keep_logprobs: bool = False,
+    track_confidence: bool = False,
 ) -> Iterator[tuple[str, Any]]:
     """Run one engine pass with live DeepConf confidence tracking & optional online early abort."""
     cand = Candidate(index=cand_index, prompt_tokens=len(ids))
@@ -512,6 +514,7 @@ def _collect_run(
     pass_cancel = _LinkedEvent(cancel)
     last_ping = time.monotonic()
     text_parts, reason_parts = [], []
+    incomplete_tool = False
     done = None
 
     for kind, x in svc.run(ids, thinking, tools, max_new, sampling, pass_cancel):
@@ -523,7 +526,6 @@ def _collect_run(
             continue
         if kind == "event":
             ev: Event = x
-            cand.events.append(ev)
             if ev.kind == "content" and ev.text:
                 text_parts.append(ev.text)
                 if keep_logprobs and ev.logprobs:
@@ -532,10 +534,12 @@ def _collect_run(
                 reason_parts.append(ev.text)
                 if keep_logprobs and ev.logprobs:
                     cand.reasoning_logprobs.extend(ev.logprobs)
+            elif ev.kind == "tool_incomplete" or (ev.kind == "tool_call" and not ev.complete):
+                incomplete_tool = True
             elif ev.kind == "tool_call" and ev.call is not None:
                 cand.tool_calls.append(ev.call)
 
-            if ev.logprobs:
+            if track_confidence and ev.logprobs:
                 cur_g = tracker.update(ev.logprobs)
                 if (
                     abort_threshold is not None
@@ -568,6 +572,12 @@ def _collect_run(
         cand.reused = int(done.get("reused") or 0)
         cand.timings = done.get("timings")
         cand.stop_sequence = done.get("stop_sequence")
+    if not done or (incomplete_tool and cand.finish == "stop"):
+        cand.finish = "length"
+        cand.stop_sequence = None
+    if cand.finish != "stop" or cand.aborted:
+        # A truncated batch may be missing calls or arguments. Never replay it to an agent.
+        cand.tool_calls.clear()
     yield "_cand", cand
 
 
@@ -585,6 +595,24 @@ def _emit_candidate(cand: Candidate, client_lp_k: int | None = None) -> Iterator
 
 def run_deep(svc, messages, tools, kw, ids, thinking, max_new, sampling, cancel) -> Iterator[tuple[str, Any]]:
     """DeepConf + Best-of-N + Verifier generator matching `Service.run`'s `(kind, payload)` contract."""
+    # All candidate passes read the same image file. The verifier's prepare() can
+    # replace or clear the thread-local path, so keep ownership of the original.
+    embeddings = getattr(svc, "embeddings", None)
+    original = getattr(embeddings, "path", None)
+    if original:
+        embeddings.shared_path = original
+    try:
+        yield from _run_deep(svc, messages, tools, kw, ids, thinking, max_new, sampling, cancel)
+    finally:
+        if embeddings is not None:
+            current = getattr(embeddings, "path", None)
+            embeddings.path = embeddings.shared_path = None
+            for path in {original, current}:
+                if path:
+                    Path(path).unlink(missing_ok=True)
+
+
+def _run_deep(svc, messages, tools, kw, ids, thinking, max_new, sampling, cancel) -> Iterator[tuple[str, Any]]:
     t0 = time.monotonic()
     opts = deep_options(sampling or {})
     n = opts["n"]
@@ -635,6 +663,7 @@ def run_deep(svc, messages, tools, kw, ids, thinking, max_new, sampling, cancel)
             abort_threshold=abort_thresh,
             abort_warmup=opts["abort_warmup"],
             keep_logprobs=(client_lp_k is not None),
+            track_confidence=deepconf_on,
         ):
             if kind == "_cand":
                 cand = payload
@@ -650,8 +679,6 @@ def run_deep(svc, messages, tools, kw, ids, thinking, max_new, sampling, cancel)
         # Establish / update online early-abort reference from cleanly completed traces.
         if (
             deepconf_on
-            and not cand.aborted
-            and cand.finish == "stop"
             and _is_usable(cand)
             and cand.min_group_conf is not None
             and cand.confidence_tokens >= min(64, opts["window"])
@@ -660,7 +687,7 @@ def run_deep(svc, messages, tools, kw, ids, thinking, max_new, sampling, cancel)
                 ref_conf = cand.min_group_conf
 
         # Tool-call fast path: if 2/2 passes produce identical tool calls, no need for pass 3.
-        if tools and i == 1 and len(cands) == 2 and not cands[0].aborted and not cands[1].aborted:
+        if tools and i == 1 and all(_is_usable(c) for c in cands):
             sig0 = _tool_signature(cands[0].tool_calls)
             sig1 = _tool_signature(cands[1].tool_calls)
             if sig0 is not None and sig0 == sig1:
@@ -677,13 +704,12 @@ def run_deep(svc, messages, tools, kw, ids, thinking, max_new, sampling, cancel)
         return
 
     winner, unanimous, win_key = select_majority_candidate(cands)
-    any_tools = any(c.tool_calls for c in cands if not c.aborted)
     surviving_usable = [c for c in cands if _is_usable(c)]
     use_verifier = (
         opts["verifier"]
         and not unanimous
         and not early_tool_agree
-        and not any_tools
+        and not any(c.tool_calls for c in surviving_usable)
         and len(surviving_usable) >= 2
         and not cancel.is_set()
     )
@@ -694,13 +720,13 @@ def run_deep(svc, messages, tools, kw, ids, thinking, max_new, sampling, cancel)
 
     if use_verifier:
         verifier_used = True
-        verify_messages = build_verifier_messages(messages, cands, opts["max_snippet_chars"])
+        verify_messages = build_verifier_messages(messages, surviving_usable, opts["max_snippet_chars"])
         verify_kw = {k: v for k, v in (kw or {}).items() if not k.startswith("_")}
         verify_sampling = {
             k: v for k, v in (sampling or {}).items()
             if k not in (
                 "_prefill", "_blocked", "_think_resume", "_think_max",
-                "stop", "stop_sequences", "seed", "logprobs", "top_logprobs",
+                "seed", "logprobs", "top_logprobs",
             )
         }
         verify_sampling["temperature"] = opts["verifier_temperature"]
@@ -709,33 +735,31 @@ def run_deep(svc, messages, tools, kw, ids, thinking, max_new, sampling, cancel)
             verify_sampling["logprobs"] = True
             verify_sampling["top_logprobs"] = client_lp_k
 
-        v_ids, v_thinking, v_max_new = svc.prepare(
-            verify_messages, None, verify_kw, max_new, guard=svc._loop_guard_on(verify_sampling)
-        )
-        verify_sampling["_blocked"] = verify_kw.get("_blocked")
-        verify_sampling["_think_resume"] = verify_kw.get("_think_resume")
-        verify_sampling["_think_max"] = verify_kw.get("_think_max")
-
         v_cand = None
-        for kind, payload in _collect_run(
-            svc,
-            v_ids,
-            v_thinking,
-            None,
-            v_max_new,
-            verify_sampling,
-            cancel,
-            len(cands),
-            keep_logprobs=(client_lp_k is not None),
-        ):
-            if kind == "_cand":
-                v_cand = payload
-            else:
-                yield kind, payload
+        try:
+            # max_new may be the entire space left by the original, shorter prompt.
+            v_ids, v_thinking, room = svc.prepare(
+                verify_messages, None, verify_kw, 0, guard=svc._loop_guard_on(verify_sampling)
+            )
+        except ValueError as exc:
+            # The optional verifier prompt itself may not fit. Keep the completed vote.
+            if getattr(exc, "code", None) != "context_length_exceeded":
+                raise
+        else:
+            for key in ("_prefill", "_blocked", "_think_resume", "_think_max"):
+                verify_sampling[key] = verify_kw.get(key)
+            for kind, payload in _collect_run(
+                svc, v_ids, v_thinking, None, min(max_new, room), verify_sampling, cancel, len(cands),
+                keep_logprobs=(client_lp_k is not None),
+            ):
+                if kind == "_cand":
+                    v_cand = payload
+                else:
+                    yield kind, payload
 
         if v_cand is not None:
             total_tokens += v_cand.completion_tokens
-            if v_cand.content and v_cand.content.strip():
+            if _is_usable(v_cand) and not v_cand.tool_calls:
                 final_cand = v_cand
                 verifier_won = True
 

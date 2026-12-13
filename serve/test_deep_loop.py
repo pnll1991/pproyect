@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
+import tempfile
 import threading
 from types import SimpleNamespace
 import unittest
 
-from serve import deep_loop
-from serve.frontend import Event
+from serve import deep_loop, server
+from serve.frontend import Event, ToolCall
+from serve.test_inkling2_frontend import ASK, END, MODEL, TEXT, service
 
 
 @dataclass
@@ -37,11 +40,11 @@ class FakeService:
 
     def prepare(self, messages, tools, kw, max_new, guard=True):
         self.prepare_calls.append({"messages": messages, "tools": tools, "max_new": max_new})
-        return [1, 2, 3], True, max_new
+        return [1, 2, 3], True, max_new or 32000
 
     def run(self, ids, thinking, tools, max_new, sampling, cancel):
         idx = len(self.calls)
-        self.calls.append({"ids": ids, "tools": tools, "sampling": dict(sampling or {})})
+        self.calls.append({"ids": ids, "tools": tools, "max_new": max_new, "sampling": dict(sampling or {})})
         step = self.scripted[idx]
         emitted_tokens = 0
         # Optional multi-chunk stream for testing online early abort mid-generation
@@ -71,7 +74,7 @@ class FakeService:
         if step.get("content"):
             yield "event", Event("content", step["content"], logprobs=step.get("content_lp"))
         for tc in step.get("tool_calls", []):
-            yield "event", Event("tool_call", call=tc)
+            yield "event", Event("tool_call", call=tc, complete=step.get("complete", True))
         yield "done", {
             "finish": step.get("finish", "stop"),
             "completion_tokens": step.get("tokens", 10),
@@ -120,6 +123,91 @@ class DeepLoopTests(unittest.TestCase):
         done = [x for k, x in out if k == "done"][0]
         self.assertEqual(done["completion_tokens"], 60)
 
+    def test_choice_must_be_a_standalone_answer(self):
+        def key(answer):
+            return deep_loop.extract_consensus_key(deep_loop.Candidate(0, content="The answer is " + answer))
+        self.assertEqual(key("**(B)**."), ("mc", "B"))
+        for answer in ("Boston", "Berlin", "blue", "a city"):
+            self.assertEqual(key(answer), ("short", "the answer is " + answer.lower()))
+
+    def test_verifier_uses_its_own_remaining_context(self):
+        # Use the real Service.prepare with the in-memory Inkling engine and tokenizer.
+        for ctx, expected, passes in [(32768, "verified", 4), (128, "majority", 3)]:
+            with self.subTest(ctx=ctx):
+                svc, engine, _ = service(*(MODEL + TEXT + s + END for s in
+                                           ("majority", "other", "majority", "verified!ignored")))
+                engine.max_context = ctx
+                kw = {}
+                ids, thinking, room = svc.prepare(ASK, None, kw, 0)
+                out = list(deep_loop.run_deep(svc, ASK, None, kw, ids, thinking, room,
+                                              {"stop": "!"}, threading.Event()))
+                self.assertEqual(len(engine.prompts), passes)
+                self.assertEqual([ev.text for k, ev in out if k == "event"], [expected])
+                self.assertEqual(out[-1][1]["finish"], "stop")
+
+    def test_image_embeddings_live_through_all_passes(self):
+        svc, engine, _ = service(*(MODEL + TEXT + s + END for s in ("A", "B", "C", "D")))
+        kw = {}
+        ids, thinking, room = svc.prepare(ASK, None, kw, 50)
+        generate = engine.generate
+        seen = []
+
+        def checked_generate(*args, embeddings=None):
+            if embeddings:
+                self.assertTrue(embeddings.is_file())
+            seen.append(embeddings)
+            return generate(*args, embeddings=embeddings)
+
+        engine.generate = checked_generate
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "image.sve"
+            path.touch()
+            svc.embeddings.path = path
+            list(deep_loop.run_deep(svc, ASK, None, kw, ids, thinking, room, {}, threading.Event()))
+            self.assertEqual(seen, [path, path, path, None])  # the verifier builds a text prompt
+            self.assertFalse(path.exists())
+            path.touch()
+            svc.embeddings.path = path
+            list(svc.run(ids, thinking, None, room, {}, threading.Event()))
+            self.assertFalse(path.exists())  # single-pass ownership unchanged
+
+    def test_image_cleanup_on_cancel_close_and_failed_preparation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for mode in ("cancel", "close", "failure"):
+                with self.subTest(mode=mode):
+                    svc = FakeService([{"content": s} for s in ("A", "B", "C", "D")])
+                    original, replacement = Path(tmp) / "image.sve", Path(tmp) / "verifier.sve"
+                    original.touch()
+                    svc.embeddings = SimpleNamespace(path=original)
+                    cancel = threading.Event()
+                    run = deep_loop.run_deep(svc, [], None, {}, [1], False, 50, {}, cancel)
+                    if mode == "cancel":
+                        cancel.set()
+                        list(run)
+                    elif mode == "close":
+                        next(run)
+                        run.close()
+                    else:
+                        def fail(*args, **kwargs):
+                            replacement.touch()
+                            svc.embeddings.path = replacement
+                            raise ValueError("invalid template")
+                        svc.prepare = fail
+                        with self.assertRaisesRegex(ValueError, "invalid template"):
+                            list(run)
+                    self.assertFalse(original.exists())
+                    self.assertFalse(replacement.exists())
+                    self.assertIsNone(svc.embeddings.path)
+
+    def test_truncated_verifier_cannot_replace_a_finished_answer(self):
+        svc = FakeService([{"content": "done"}, {"content": "other"}, {"content": "done"},
+                           {"content": "part", "finish": "length"}])
+        out = list(deep_loop.run_deep(svc, [], None, {}, [1], True, 50, {}, threading.Event()))
+        self.assertEqual(svc.calls[-1]["max_new"], 50)
+        self.assertEqual([ev.text for k, ev in out if k == "event"], ["done"])
+        self.assertEqual(out[-1][1]["finish"], "stop")
+        self.assertEqual(out[-1][1]["completion_tokens"], 40)
+
     def test_disagreement_runs_verifier_and_overturns_wrong_majority(self):
         svc = FakeService([
             {"content": "Wrong path... the answer is (E)", "tokens": 20},
@@ -167,6 +255,27 @@ class DeepLoopTests(unittest.TestCase):
         self.assertEqual(len(emitted_calls), 1)
         self.assertEqual(emitted_calls[0].name, "read_file")
 
+    def test_truncated_tool_calls_neither_vote_nor_reach_clients(self):
+        tools = [{"name": "read_file", "parameters": {}}]
+        call = {"tool_calls": [ToolCall("read_file", {"path": "a.py"})]}
+        for bad in (dict(call, finish="length"), dict(call, complete=False)):
+            for last, oa_finish, anth_finish in [(call, "tool_calls", "tool_use"),
+                                                 (bad, "length", "max_tokens")]:
+                with self.subTest(bad=bad, finish=oa_finish):
+                    svc = FakeService([bad, bad, last])
+                    cancel = threading.Event()
+                    out = list(deep_loop.run_deep(svc, [], tools, {}, [1], False, 50, {}, cancel))
+                    self.assertEqual(len(svc.calls), 3)
+                    args = svc, {}, [1], False, tools, 50, cancel
+                    chunks = server.openai_chunks(*args, run=out, model_override="test-deep")
+                    choice = server.openai_collect(chunks)["choices"][0]
+                    self.assertEqual(choice["finish_reason"], oa_finish)
+                    self.assertEqual("tool_calls" in choice["message"], last is call)
+                    events = server.anthropic_events(*args, run=out, model_override="test-deep")
+                    msg = server.anthropic_collect(events)
+                    self.assertEqual(msg["stop_reason"], anth_finish)
+                    self.assertEqual(bool(msg["content"]), last is call)
+
     def test_token_confidence_and_sliding_window(self):
         # Floor clipping at -20.0 prevents -9999 / -inf from distorting confidence
         c_clipped = deep_loop.token_confidence({
@@ -203,6 +312,16 @@ class DeepLoopTests(unittest.TestCase):
         for k, ev in out:
             if k == "event":
                 self.assertIsNone(ev.logprobs)
+
+    def test_client_logprobs_do_not_enable_disabled_confidence(self):
+        steps = [{"content": text, "content_lp": _mk_lp_entries(8, lp)}
+                 for text, lp in [("Yes", -2), ("Yes", -2), ("No", -9)]]
+        svc = FakeService(steps, engine_logprobs=20)
+        req = {"logprobs": True, "top_logprobs": 2, "deep_loop": {"confidence": False, "verifier": False}}
+        out = list(deep_loop.run_deep(svc, [], None, {}, [1], False, 50, req, threading.Event()))
+        answer, = [ev for k, ev in out if k == "event"]
+        self.assertEqual(answer.text, "Yes")
+        self.assertEqual(len(answer.logprobs[0]["top_logprobs"]), 2)
 
     def test_online_early_abort_stops_spiraling_pass_and_skips_verifier(self):
         # Pass 0 & 1 finish cleanly at conf=6.0 with (G). Pass 2 spirals at conf=2.0 -> aborted mid-stream!

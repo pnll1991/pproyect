@@ -1,0 +1,272 @@
+{
+  "date": "2026-12-11",
+  "gpu": "NVIDIA GeForce RTX 3090",
+  "model": "Qwen4-35B-A3B-obliterated",
+  "max_seq": 524544,
+  "kv": "INT8",
+  "draft": "DFlash2 Q4 + prompt lookup",
+  "mode": "greedy",
+  "max_new": 1024,
+  "binary_sha256": "b626d04a766f003e050dd90b90f787daccb04dff7614ffdd194deb56a8a5a75a",
+  "racecheck": {
+    "kernel": "k_ple_gate_streams_iq",
+    "checked_batches": [
+      1,
+      8
+    ],
+    "numeric_batches": [
+      1,
+      8,
+      288,
+      1024
+    ],
+    "before": "========= RACECHECK SUMMARY: 2 hazards displayed (2 errors, 0 warnings)",
+    "before_failure": "PLE batch=8 token=0 stream=1 dim=0 gated=0.5 normed=0.0220947",
+    "after": "========= RACECHECK SUMMARY: 0 hazards displayed (0 errors, 0 warnings)"
+  },
+  "native": {
+    "prompt_tokens": 500000,
+    "prompt_ids_sha256": "7371fc007565febbb3c27f11f520a5e765cd06d82eac40ab175e35b749609cab",
+    "prefill_chunk": 1024,
+    "matching_chunk_final_rows": 489,
+    "compared_hidden_elements_per_row": 8192,
+    "matching_output_ids": 1024,
+    "decode_speedup": 1.66,
+    "no_speculation": {
+      "prefill_tok_s": 3402.4,
+      "ttft_s": 146.954,
+      "decode_tok_s": 126.6,
+      "generated": 1024,
+      "output_ids_sha256": "222a6eb47b2afce43f4d58f87f4d0f2423c27aed8e7870cdc3b3ff41bb85c579",
+      "text_sha256": "9bbdb18fc99efb2b96713d3db293246298650b2bf0b7b37cf4e786dc785d68be",
+      "token_166": 318,
+      "correct_in_order": 12
+    },
+    "hybrid": {
+      "prefill_tok_s": 3377.5,
+      "ttft_s": 148.038,
+      "decode_tok_s": 210.2,
+      "generated": 1024,
+      "output_ids_sha256": "222a6eb47b2afce43f4d58f87f4d0f2423c27aed8e7870cdc3b3ff41bb85c579",
+      "text_sha256": "9bbdb18fc99efb2b96713d3db293246298650b2bf0b7b37cf4e786dc785d68be",
+      "token_166": 318,
+      "correct_in_order": 12,
+      "average_accept": 3.497
+    }
+  },
+  "native_run_including_load": {
+    "start": "2026/12/11 21:31:07.977",
+    "end": "2026/12/11 21:36:49.750",
+    "gpu_samples": 683,
+    "peak_vram_mib": 22748,
+    "peak_temp_c": 74.84
+  },
+  "comparison_to_baseline": {
+    "file": "qwen4-500k.json",
+    "initial_identical_prefix": 165,
+    "previous_hybrid_id_at_166": 271,
+    "reference_id_at_166": 318,
+    "corrected_outputs_match_original_reference": true,
+    "source_text_unchanged": true
+  },
+  "cuda_sm86_sha256": "2ce5a3451a2fdfd9ba2545c60bc768e3cb833ff8ef910335f615fd5d1e575fc2",
+  "same_cuda_code_in_both_builds": true,
+  "previous_run": {
+    "binary_sha256": "193b9c97d97ebe8a43d0050cf9eac71698d762a1d7017e01a54f31ac6ea61ebc",
+    "short_control": {
+      "prompt_tokens": 16384,
+      "records": [
+        "[PREFILL] 16/16 chunk ends identical",
+        "[PARITY]  1024/1024 exact match (0-DIFF PASS)"
+      ]
+    },
+    "native": {
+      "prompt_tokens": 500000,
+      "prompt_ids_sha256": "7371fc007565febbb3c27f11f520a5e765cd06d82eac40ab175e35b749609cab",
+      "prefill_chunk": 1024,
+      "matching_chunk_final_rows": 489,
+      "compared_hidden_elements_per_row": 8192,
+      "matching_output_ids": 1024,
+      "decode_speedup": 1.782,
+      "no_speculation": {
+        "prefill_tok_s": 3114.9,
+        "ttft_s": 160.517,
+        "decode_tok_s": 117.6,
+        "generated": 1024,
+        "output_ids_sha256": "222a6eb47b2afce43f4d58f87f4d0f2423c27aed8e7870cdc3b3ff41bb85c579",
+        "text_sha256": "9bbdb18fc99efb2b96713d3db293246298650b2bf0b7b37cf4e786dc785d68be",
+        "token_166": 318,
+        "correct_in_order": 12
+      },
+      "hybrid": {
+        "prefill_tok_s": 3325.9,
+        "ttft_s": 150.336,
+        "decode_tok_s": 209.6,
+        "generated": 1024,
+        "output_ids_sha256": "222a6eb47b2afce43f4d58f87f4d0f2423c27aed8e7870cdc3b3ff41bb85c579",
+        "text_sha256": "9bbdb18fc99efb2b96713d3db293246298650b2bf0b7b37cf4e786dc785d68be",
+        "token_166": 318,
+        "correct_in_order": 12,
+        "average_accept": 3.497
+      }
+    },
+    "monitoring": {
+      "start": "2026/12/11 21:16:06.950",
+      "end": "2026/12/11 21:22:27.472",
+      "gpu_samples": 760,
+      "peak_vram_mib": 22949,
+      "peak_temp_c": 75.53
+    }
+  },
+  "http_binary_sha256": "193b9c97d97ebe8a43d0050cf9eac71698d762a1d7017e01a54f31ac6ea61ebc",
+  "http": [
+    {
+      "request_sha256": "8021269284d8d09304f214ea50be1177ceb46bd12c044d8d90f79034f94fe3f1",
+      "request_bytes": 1119891,
+      "start_local": "2026-12-11T21:23:14-03:00",
+      "http_status": 200,
+      "prompt_tokens": 500000,
+      "output_limit": 1024,
+      "http_output_tokens": 1024,
+      "native_output_tokens": 1024,
+      "finish_reason": "length",
+      "elapsed_s": 154.026,
+      "prefill_tok_s": 3395.2,
+      "prefill_s_estimate": 147.267,
+      "decode_tok_s": 209.8,
+      "decode_s_estimate": 4.876,
+      "average_accept": 3.5,
+      "native_record": "[SERVE] prompt=500000 out=1024 | 209.8 tok/s | avg_accept=3.50 | pf=3395.2 tok/s",
+      "gpu": {
+        "samples": 308,
+        "peak_used_mib": 22794,
+        "min_free_mib": 1344,
+        "median_gpu_pct": 100.0,
+        "mean_gpu_pct": 98.4,
+        "peak_temp_c": 74.5,
+        "mean_power_w": 303.1,
+        "peak_power_w": 309.77
+      },
+      "correct": 12,
+      "order_correct": true,
+      "text_sha256": "9bbdb18fc99efb2b96713d3db293246298650b2bf0b7b37cf4e786dc785d68be",
+      "case": "orders",
+      "previous_request": null,
+      "matches_native_text": true,
+      "positions": {
+        "LUNA": 469978,
+        "SIERRA": 32501,
+        "ROBLE": 311991,
+        "CAUCE": 497587,
+        "NORTE": 212485,
+        "AMBAR": 114981,
+        "CIELO": 1584,
+        "DELTA": 380006,
+        "PUMA": 174995,
+        "BRISA": 65452,
+        "OLMO": 262188,
+        "TRIGO": 422984
+      }
+    },
+    {
+      "request_sha256": "2050c3a748d2948a033a9b41c0c809778f676305da0355b642e87e4bc8eb84e1",
+      "request_bytes": 1482445,
+      "start_local": "2026-12-11T21:25:48-03:00",
+      "http_status": 200,
+      "prompt_tokens": 500000,
+      "output_limit": 384,
+      "http_output_tokens": 145,
+      "native_output_tokens": 146,
+      "finish_reason": "stop",
+      "elapsed_s": 153.48,
+      "prefill_tok_s": 3297.6,
+      "prefill_s_estimate": 151.625,
+      "decode_tok_s": 248.0,
+      "decode_s_estimate": 0.585,
+      "average_accept": 3.92,
+      "native_record": "[SERVE] prompt=500000 out=146 | 248.0 tok/s | avg_accept=3.92 | pf=3297.6 tok/s",
+      "gpu": {
+        "samples": 307,
+        "peak_used_mib": 22782,
+        "min_free_mib": 1356,
+        "median_gpu_pct": 100.0,
+        "mean_gpu_pct": 99.0,
+        "peak_temp_c": 75.41,
+        "mean_power_w": 303.9,
+        "peak_power_w": 309.7
+      },
+      "correct": 12,
+      "order_correct": true,
+      "text_sha256": "2279d916ef91138b2256ccc717b0a9a33b7b8487d0656375596770650ff0e57f",
+      "case": "source",
+      "previous_request": "orders",
+      "positions": {
+        "SIERRA": 449978,
+        "DELTA": 548,
+        "CIELO": 149998,
+        "ROBLE": 99980,
+        "CAUCE": 299981,
+        "BRISA": 199989,
+        "LUNA": 349997,
+        "OLMO": 399990,
+        "AMBAR": 498990,
+        "NORTE": 250003,
+        "PUMA": 25006,
+        "TRIGO": 49982
+      }
+    },
+    {
+      "request_sha256": "8021269284d8d09304f214ea50be1177ceb46bd12c044d8d90f79034f94fe3f1",
+      "request_bytes": 1119891,
+      "start_local": "2026-12-11T21:28:22-03:00",
+      "http_status": 200,
+      "prompt_tokens": 500000,
+      "output_limit": 1024,
+      "http_output_tokens": 1024,
+      "native_output_tokens": 1024,
+      "finish_reason": "length",
+      "elapsed_s": 154.371,
+      "prefill_tok_s": 3369.9,
+      "prefill_s_estimate": 148.372,
+      "decode_tok_s": 210.2,
+      "decode_s_estimate": 4.867,
+      "average_accept": 3.5,
+      "native_record": "[SERVE] prompt=500000 out=1024 | 210.2 tok/s | avg_accept=3.50 | pf=3369.9 tok/s",
+      "gpu": {
+        "samples": 309,
+        "peak_used_mib": 22782,
+        "min_free_mib": 1356,
+        "median_gpu_pct": 100.0,
+        "mean_gpu_pct": 99.0,
+        "peak_temp_c": 76.12,
+        "mean_power_w": 304.6,
+        "peak_power_w": 309.66
+      },
+      "correct": 12,
+      "order_correct": true,
+      "text_sha256": "9bbdb18fc99efb2b96713d3db293246298650b2bf0b7b37cf4e786dc785d68be",
+      "case": "orders",
+      "previous_request": "source",
+      "matches_native_text": true,
+      "positions": {
+        "LUNA": 469978,
+        "SIERRA": 32501,
+        "ROBLE": 311991,
+        "CAUCE": 497587,
+        "NORTE": 212485,
+        "AMBAR": 114981,
+        "CIELO": 1584,
+        "DELTA": 380006,
+        "PUMA": 174995,
+        "BRISA": 65452,
+        "OLMO": 262188,
+        "TRIGO": 422984
+      }
+    }
+  ],
+  "final_health": {
+    "http": 200,
+    "question": "19 + 23",
+    "answer": "42"
+  }
+}

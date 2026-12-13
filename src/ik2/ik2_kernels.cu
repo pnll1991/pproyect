@@ -1,6 +1,7 @@
 // src/ik2/ik2_kernels.cu - maya-ik2's kernels (the interface and the conventions: ik2_kernels.cuh).
 #include "ik2_kernels.cuh"
 #include "ik2_iq_tables.h"
+#include "ik2_verify.hpp"
 
 #include <cuda_bf16.h>
 #include <cuda_fp16.h>
@@ -4069,9 +4070,8 @@ __device__ __forceinline__ float4 i8x4_to_f32_exact(uint32_t w) {
         __uint_as_float(__byte_perm(wx, 0x4B400000u, 0x7653u)) - 12583040.0f);
 }
 
-// Zero-SMEM, zero-barrier, bit-exact FP32 planar Q8 block GEMM (T <= 8 verify windows):
-// chunks T > 4 activations into 4-token halves (16 regs instead of 32) to boost SM occupancy while keeping 0.0 ULP
-// exact arithmetic with T=1 mv_q8p_kernel (512/512 exact plain == spec AND 0.0 KL across all contexts).
+// One CTA handles up to eight tokens. Keep the same FP32 reduction as mv_q8p_kernel
+// even when a verification window spans several tiles on the grid's y axis.
 template <int WARPS, int ROWS, int T>
 __global__ void __launch_bounds__(WARPS * 32)
 mv_q8p_block_kernel(const int8_t* __restrict__ q, const uint16_t* __restrict__ d, int N, int K,
@@ -4083,6 +4083,11 @@ mv_q8p_block_kernel(const int8_t* __restrict__ q, const uint16_t* __restrict__ d
     const float* bx = ((unsigned) (brow - a0.r0) < (unsigned) a0.n) ? a0.x
                     : ((unsigned) (brow - a1.r0) < (unsigned) a1.n) ? a1.x
                                                                      : x;
+    if constexpr (T == 8) {
+        const size_t first = (size_t) blockIdx.y * T;
+        bx += first * K;
+        y += first * ldy;
+    }
     const int n_it = K >> 7, k4 = K >> 2;
     const uint32_t* qr[ROWS];
     const uint16_t* dr[ROWS];
@@ -4174,7 +4179,7 @@ mv_q8p_block_kernel(const int8_t* __restrict__ q, const uint16_t* __restrict__ d
     }
 }
 
-// High-precision 2-limb FP16 Tensor-Core planar Q8 GEMM fallback for T > 8 or K % 128 != 0.
+// Two-limb FP16 fallback for layouts unsupported by the planar FP32 kernel.
 template <int Splits>
 __global__ void __launch_bounds__(Splits * 32, 4)
 q8_mma_tile_f32(const int8_t* __restrict__ q, const uint16_t* __restrict__ scales, int N, int K,
@@ -5404,7 +5409,9 @@ attn_block_mma_kernel(const uint16_t* __restrict__ q16, const KVT* __restrict__ 
             }
         }
         const int k0 = kt + gr, k1 = k0 + 8;
-        const bool near = qlast - (kt + 15) < extent;
+        // The earliest query can still see a relative bias that the last query
+        // has outgrown. The per-column distance checks below decide which ones.
+        const bool near = pos0 - (kt + 15) < extent;
         uint32_t pb0[NT], pb1[NT];
 #pragma unroll
         for (int j = 0; j < NT; ++j) {
@@ -5972,7 +5979,7 @@ __global__ void f16_limbs_rows_kernel(const float* __restrict__ x, int T, int C,
     out[(size_t) t * 2 * C + c] = hi, out[(size_t) t * 2 * C + C + c] = f2h(x[i] - h2f(hi));
 }
 
-// a window's picks grouped by expert on the device (one block of S = T K <= 64 threads): top / w [S] (route()'s)
+// a window's picks grouped by expert on the device (one block of S = T K <= 256 threads): top / w [S] (route()'s)
 // -> for each expert picked, group g (in the order of its first pick): blob[g] = tab[e], n[g] its tokens (<= T),
 // tok / row [g][kGroupMax] (the token, and the slot t K + k: the row of h16 / y32); for each slot sg, su, wt (w with
 // down's scale) and inv (the slot itself) - the arrays experts_*_g, experts_block_* and moe_combine_f32 take.
@@ -7522,14 +7529,29 @@ void q8_tile(const int8_t* q, const uint16_t* d, int N, int K, const uint16_t* x
     check("q8_mma_tile");
 }
 void q8_tile_f32(const int8_t* q, const uint16_t* d, int N, int K, const float* x, int T, float* y, int ldy,
-                 cudaStream_t s, const MvAlt& a0, const MvAlt& a1) {
+                 cudaStream_t s, const MvAlt& alt0, const MvAlt& alt1) {
     if (T <= 0 || N <= 0) return;
+    MvAlt a0 = alt0, a1 = alt1;
     const bool has_alt = (a0.n > 0) || (a1.n > 0);
     const bool alt_ok_16 = !has_alt || (((a0.r0 & 15) == 0) && ((a0.n & 15) == 0) &&
                                         ((a1.r0 & 15) == 0) && ((a1.n & 15) == 0));
-    // Zero-SMEM, zero-barrier bit-exact FP32 planar Q8 block path (0.0 ULP parity with T=1 mv_q8p_kernel ->
-    // 512/512 exact plain == spec AND 0.0 KL across all contexts; ROWS=2 doubles CTAs on wo/wk/wv for N <= 3072).
-    if (T <= 8 && K >= 128 && (K & 127) == 0 && (((uintptr_t) x & 15) == 0) && alt_ok_16) {
+    // Switching to the two-limb MMA path above eight rows changes even the
+    // accepted prefix's KV and convolution state. Tile only the projection.
+    if (T <= verify::kFastBlockMax && K >= 128 && (K & 127) == 0 &&
+        (((uintptr_t) x | (uintptr_t) a0.x | (uintptr_t) a1.x) & 15) == 0 && alt_ok_16) {
+        if (T >= 8) {
+            const int full = T / 8;
+            mv_q8p_block_kernel<4, 2, 8><<<dim3((N + 7) / 8, full), 128, 0, s>>>(q, d, N, K, x, y, ldy, a0, a1);
+            check("mv_q8p_block");
+            T %= 8;
+            if (!T) return;
+            // A partial n-gram match can leave 1..7 rows after the full tiles.
+            const size_t first = (size_t) full * 8;
+            x += first * K;
+            if (a0.x) a0.x += first * K;
+            if (a1.x) a1.x += first * K;
+            y += first * ldy;
+        }
         if (T >= 5 || N <= 3072) {
             const unsigned nb2 = (unsigned) ((N + 7) / 8);
             switch (T) {
@@ -7540,7 +7562,6 @@ void q8_tile_f32(const int8_t* q, const uint16_t* d, int N, int K, const float* 
                 case 5: mv_q8p_block_kernel<4, 2, 5><<<nb2, 128, 0, s>>>(q, d, N, K, x, y, ldy, a0, a1); break;
                 case 6: mv_q8p_block_kernel<4, 2, 6><<<nb2, 128, 0, s>>>(q, d, N, K, x, y, ldy, a0, a1); break;
                 case 7: mv_q8p_block_kernel<4, 2, 7><<<nb2, 128, 0, s>>>(q, d, N, K, x, y, ldy, a0, a1); break;
-                default: mv_q8p_block_kernel<4, 2, 8><<<nb2, 128, 0, s>>>(q, d, N, K, x, y, ldy, a0, a1); break;
             }
         } else {
             const unsigned nb = (unsigned) ((N + 15) / 16);
@@ -7818,21 +7839,22 @@ static void attn_block_impl(const uint16_t* q16, const float* r, int r_ld, const
                             float qk_scale, float v_inv, const float* proj, int d_rel, int extent, int window,
                             float* scratch, float* out, const float* gate, int gate_ld, uint16_t* out16,
                             cudaStream_t s, const int* page_table = nullptr) {
-    const int R = H / Hkv, NC = T * R;
-    if (H % Hkv || T < 1 || n_split < 1 || (kv_cap > 0 && kv_cap < 16 + T)) {
+    if (Hkv <= 0 || H <= 0 || H % Hkv || H / Hkv > verify::kAttentionCols ||
+        T < 1 || n_split < 1 || (kv_cap > 0 && kv_cap < 16 + T)) {
         std::fprintf(stderr, "ik2::k::attn_block: %d heads on %d, %d tokens, %d splits, a cache of %d\n", H, Hkv, T,
                      n_split, kv_cap);
         std::abort();
     }
-    if (NC > 24) {
-        const int step = std::max(1, 24 / R);
-        for (int off = 0; off < T; off += step) {
-            const int sub = std::min(step, T - off);
-            attn_block_impl<KV>(q16 + (size_t) off * H * kFaD, r ? r + (size_t) off * r_ld : nullptr, r_ld, sink, kc,
-                                vc, kv_cap, H, Hkv, pos + off, sub, n_split, qk_scale, v_inv, proj, d_rel, extent,
-                                window, scratch, out + (size_t) off * H * kFaD,
+    const int NC = T * (H / Hkv);
+    if (NC > verify::kAttentionCols) {
+        for (int off = 0; off < T;) {
+            const auto slice = verify::attention_slice(T, off, H, Hkv);
+            attn_block_impl<KV>(q16 + slice.first_head * kFaD, r ? r + (size_t) off * r_ld : nullptr, r_ld,
+                                sink + slice.first_head, kc, vc, kv_cap, H, Hkv, pos + off, slice.rows, n_split,
+                                qk_scale, v_inv, proj, d_rel, extent, window, scratch, out + slice.first_head * kFaD,
                                 gate ? gate + (size_t) off * gate_ld : nullptr, gate_ld,
-                                out16 ? out16 + (size_t) off * H * kFaD : nullptr, s, page_table);
+                                out16 ? out16 + slice.first_head * kFaD : nullptr, s, page_table);
+            off += slice.rows;
         }
         return;
     }

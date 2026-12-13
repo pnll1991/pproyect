@@ -25,6 +25,7 @@
 #include "ik2_cpu_deep.hpp"
 #include "ik2_draft.hpp"
 #include "ik2_kernels.cuh"
+#include "ik2_verify.hpp"
 #include "../ds4/ds4_logprobs.hpp"
 #include "strata/artifact/gguf_reader.hpp"
 
@@ -104,6 +105,8 @@ static inline cudaError_t memAdviseCompat(const void* devPtr, size_t count, cuda
 namespace {
 
 namespace k = ik2::k;
+using ik2::verify::kHeadTile;
+using ik2::verify::kFastBlockMax;
 
 #define CU(x)                                                                                              \
     do {                                                                                                   \
@@ -2384,8 +2387,8 @@ void run_head(const Model& M, int T, bool all_logits, OutMode out_mode, int nb, 
             const int t0 = all_logits ? 0 : T - 1, nt = T - t0;
             if (out_mode == OutMode::kArgmax) {
                 argmax_out->resize(nt);
-                for (int i = 0; i < nt; i += 16) {
-                    const int n = std::min(16, nt - i);
+                for (int i = 0; i < nt; i += kHeadTile) {
+                    const int n = std::min(kHeadTile, nt - i);
                     matmul(M.out_w, W.xq + (size_t) (t0 + i) * C, W.x16 + (size_t) i * C, n, W.logits, c.n_rows);
                     if (n == 1) k::argmax_sum(W.logits, nullptr, nullptr, c.n_vocab, W.argmax_d + i, g_s);
                     else k::argmax_rows(W.logits, c.n_rows, n, c.n_vocab, W.argmax_d + i, g_s);
@@ -2394,8 +2397,8 @@ void run_head(const Model& M, int T, bool all_logits, OutMode out_mode, int nb, 
                 CU(cudaStreamSynchronize(g_s));
                 for (int i = 0; i < nt; ++i) (*argmax_out)[i] = W.argmax_h[i];
             } else {
-                for (int i = 0; i < nt; i += 16) {   // (W.logits holds 16 rows)
-                    const int n = std::min(16, nt - i);
+                for (int i = 0; i < nt; i += kHeadTile) {
+                    const int n = std::min(kHeadTile, nt - i);
                     matmul(M.out_w, W.xq + (size_t) (t0 + i) * C, W.x16 + (size_t) i * C, n, W.logits, c.n_rows);
                     k::softcap(W.logits, (size_t) n * c.n_rows, c.logit_cap, g_s);
                     const size_t at = logits_out.size();
@@ -2844,9 +2847,8 @@ void fast_token(Model& M, int tok, int pos, OutMode out_mode, std::vector<float>
 // go - fast_token_launches for several tokens: every position read from the device, the experts grouped on the
 // device (an expert's blocks read once for the tokens that picked it), the attention a key's rows read once for the
 // window's queries, the convs' histories and inputs kept for a rollback - and its launches replayed as one CUDA graph
-// a window size.  The dense products are the tensor cores' (q8_tile, the prompt path's arithmetic).
-constexpr int kBlockMax = 8;
-constexpr int kFastBlockMax = 32;
+// a window size. The planar Q8 projections use the same FP32 reduction as the single-token path.
+constexpr int kBlockMax = ik2::draft::kBlock;
 struct BlockBufs {
     bool ready = false;
     float* emb_h = nullptr;      // pinned [kFastBlockMax][C]: the window's embedding rows
@@ -3746,8 +3748,8 @@ static void ik2_compute_logprobs_gpu(const float* logits_d, int ld, int V, int T
 
 // O(1) 4-gram Hybrid Suffix Lookup with AIMD adaptive window (8 -> 16 -> 32 -> 64, inspired by qwen4_fast Wave 4.5):
 // When a 4-gram suffix matches earlier in prompt+output with >=4 continuation tokens, bypasses
-// DSpark neural propose() and verifies in fast_block (B<=8) or batched forward() (B=16..64) with 0-diff parity.
-// Controlled by IK2_HYBRID_NGRAM (default: 1) and IK2_HYBRID_MAX_T (default: 64).
+// DSpark neural propose() and verifies in fast_block (B<=32) or batched forward() (B>32).
+// Controlled by IK2_HYBRID_NGRAM (default: 1) and IK2_HYBRID_MAX_T (default: 32).
 struct HybridNgram4 {
     static constexpr int kMaxT = 64;
     struct PosRing {
@@ -3757,6 +3759,7 @@ struct HybridNgram4 {
     std::unordered_map<uint64_t, PosRing> map;
     size_t indexed = 0;
     int aimd_win = kBlockMax;
+    int max_verified = 0;   // including the anchor, independent of the configured cap
     uint64_t steps = 0, offered = 0, accepted = 0;
 
     static bool enabled() {
@@ -3779,6 +3782,7 @@ struct HybridNgram4 {
         if (reserve_hint > 64) map.reserve(std::min<size_t>(reserve_hint, 131072));
         indexed = 0;
         aimd_win = kBlockMax;
+        max_verified = 0;
         steps = offered = accepted = 0;
     }
     void sync(const std::vector<int>& h) {
@@ -3791,9 +3795,19 @@ struct HybridNgram4 {
         }
         indexed = h.size();
     }
-    void update_aimd(int proposed, int acc) {
+    void record(int proposed, int acc) {
+        ++steps;
+        offered += proposed;
+        accepted += acc;
+        max_verified = std::max(max_verified, proposed + 1);
         if (acc == proposed) aimd_win = std::min(max_t_cap(), aimd_win * 2);
         else if (acc * 2 < proposed) aimd_win = std::max(kBlockMax, aimd_win / 2);
+    }
+    void report() const {
+        if (steps)
+            std::fprintf(stderr, "hybrid_ngram4: %llu steps, accepted %llu/%llu (%.1f%%), max_T=%d\n",
+                         (unsigned long long) steps, (unsigned long long) accepted, (unsigned long long) offered,
+                         100.0 * (double) accepted / offered, max_verified);
     }
     int propose(const std::vector<int>& h, int anchor, int room_k, int* out, bool allow_wide) {
         const size_t hs = h.size();
@@ -5103,6 +5117,7 @@ int main(int argc, char** argv) {
     g_serve_note = serve && serve_maya;
     if (model.empty() || (toks.empty() && !serve))
         die("usage: maya-ik2 --model FIRST.gguf (--tokens 1,2,3 [--gen N] | --serve) [--chunk 2048] [--ctx N] ...");
+    if (chunk <= 0) die("--chunk must be positive");
     std::vector<int> prompt;
     for (const char* p = toks.c_str(); *p;) {
         prompt.push_back(std::atoi(p));
@@ -5161,7 +5176,11 @@ int main(int argc, char** argv) {
             c.sliding.push_back(sp->items[l < c.core1 ? l : l + (c.n_pass - 1) * n_core].u != 0);
     }
     // (a row of an expert is whole blocks of its type: checked per tensor below; 64 covers NVFP4 and Q8_0)
-    if (c.D != 128 || c.H % c.KV || c.C % 64 || c.F % 64) die("unexpected shapes");
+    if (c.D != 128 || c.H <= 0 || c.KV <= 0 || c.H % c.KV || c.C % 64 || c.F % 64) die("unexpected shapes");
+    const bool multi = serve && serve_maya && g_parallel > 1;
+    const int verify_cap = !draft_path.empty() && !multi && HybridNgram4::enabled()
+                               ? HybridNgram4::max_t_cap() : kBlockMax;
+    const auto layout = ik2::verify::layout(chunk, g_parallel, verify_cap, c.K, c.H, c.KV);
     const int n_sliding = (int) std::count(c.sliding.begin(), c.sliding.end(), true);
     std::printf("maya-ik2: %d layers (%d sliding), %d experts (%d a token), width %d, vocab %d; %zu shards\n",
                 c.n_layer, n_sliding, c.E, c.K, c.C, c.n_vocab, S.files.size());
@@ -5296,7 +5315,7 @@ int main(int argc, char** argv) {
             ? (size_t) ((ctx + k::kKvPageSize - 1) / k::kKvPageSize) * k::kKvPageSize
             : (size_t) ctx;
         for (int l = 0; l < c.n_layer; ++l) {
-            const size_t cap = c.sliding[l] ? (size_t) std::min(ctx, c.window + std::max(chunk, ik2::draft::kBlock)) : global_cap;
+            const size_t cap = c.sliding[l] ? (size_t) std::min(ctx, c.window + layout.tokens) : global_cap;
             const size_t mult = c.sliding[l] ? (size_t) g_parallel : 1;
             if (!g_kv_managed || c.sliding[l])
                 kv_b += mult * (l >= c.core0 && l < c.core1 ? c.n_pass : 1) * cap * c.KV * c.D * (g_kv_fp8 ? 1 : 2) * 2;
@@ -5325,7 +5344,7 @@ int main(int argc, char** argv) {
             if (g_kv_managed && !c.sliding[l]) continue;
             const size_t visit = (size_t) (l >= c.core0 && l < c.core1 ? c.n_pass : 1) * c.KV * c.D * (g_kv_fp8 ? 1 : 2) * 2;
             if (c.sliding[l])
-                kv_fixed += (size_t) g_parallel * visit * (size_t) std::min(ctx, c.window + std::max(chunk, ik2::draft::kBlock));
+                kv_fixed += (size_t) g_parallel * visit * (size_t) std::min(ctx, c.window + layout.tokens);
             else kv_tok += visit;
         }
         size_t par_fixed = 0;   // (--parallel > 1: extra slots' conv histories and multi-slot CUDA graphs)
@@ -5584,7 +5603,7 @@ int main(int argc, char** argv) {
         else Vi.l = v - (c.n_pass - 1) * n_core;
         const Layer& Ly = M.L[Vi.l];
         use_dev(Ly.dev);
-        Vi.kv_cap = Ly.sliding ? std::min(ctx, c.window + std::max(chunk, ik2::draft::kBlock))
+        Vi.kv_cap = Ly.sliding ? std::min(ctx, c.window + layout.tokens)
                                : (g_parallel > 1 ? g_kv_total_pages * k::kKvPageSize : ctx);
         const size_t kv_rows = Ly.sliding ? (size_t) g_parallel * Vi.kv_cap : (size_t) Vi.kv_cap;
         if (g_kv_fp8) {
@@ -5837,15 +5856,13 @@ int main(int argc, char** argv) {
             CU(cudaFree(draft_head));
             draft_head = nullptr;
         }
-        g_taps_ld = std::max(chunk, ik2::draft::kBlock);
+        g_taps_ld = layout.tokens;
         g_taps = dalloc<float>((size_t) (g_final_tap + 1) * g_taps_ld * c.C);
         for (auto& Vi : M.V) {
             const size_t cc[4] = {KD, KD, C, C};
             for (int i = 0; i < 4; ++i) {
                 Vi.rec_old[i] = dalloc<float>(3 * cc[i]);
-                const int rec_cap = HybridNgram4::enabled() ? std::max(ik2::draft::kBlock, HybridNgram4::max_t_cap())
-                                                            : ik2::draft::kBlock;
-                Vi.rec_x[i] = dalloc<float>((size_t) rec_cap * cc[i]);
+                Vi.rec_x[i] = dalloc<float>((size_t) verify_cap * cc[i]);
             }
         }
         std::printf("drafter: %s, %.2f GiB of VRAM, %.1f s\n", draft_path.c_str(),
@@ -5871,7 +5888,7 @@ int main(int argc, char** argv) {
     use_dev(d);
     CU(cudaMemGetInfo(&fr, &tot));
     Work& W = g_dev[d].W;
-    W.Tm = std::max(chunk, 1);
+    W.Tm = layout.tokens;
     W.ctx = ctx;
     W.nk_max = std::min(ctx, ctx);
     // Tokens a layer-major prefill pass (every expert not in VRAM streams in once a pass): 16384 when there is room
@@ -5898,7 +5915,7 @@ int main(int argc, char** argv) {
     if (flash_only && g_fast_want) {
         static const bool batch_pf = getenv("IK2_BATCH_PREFILL") && atoi(getenv("IK2_BATCH_PREFILL"));
         const size_t batch_lg = batch_pf ? (size_t) Tm * c.K * std::max(C, (size_t) c.F) / 2 : 0;
-        const size_t min_lg = std::max({(size_t) 16 << 20, batch_lg, k::attn_block_scratch(c.H, kBlockMax, g_mma_split),
+        const size_t min_lg = std::max({(size_t) 16 << 20, batch_lg, k::attn_block_scratch(c.H, layout.attention, g_mma_split),
                                         (size_t) std::max(1, g_parallel) * k::attn_decode_mma_scratch(c.H, g_mma_split),
                                         (size_t) 8 * c.H * 128 * 130});
         W.lg_cap = stage_cold ? std::max((size_t) 64 << 20, min_lg) : min_lg;
@@ -5935,7 +5952,7 @@ int main(int argc, char** argv) {
     const size_t kv_alias_f = 4 * Tm * KD + Tm * (size_t) c.H * c.d_rel;
     const bool alias_lg_kv = flash_only && g_fast_want && W.T_sup == 0 && !dual() && !stage_cold &&
                              W.lg_cap >= fa_res_f + kv_alias_f + (c.n_pass > 1 ? Tm * C : 0) &&
-                             fa_res_f >= k::attn_block_scratch(c.H, kBlockMax, g_mma_split) &&
+                             fa_res_f >= k::attn_block_scratch(c.H, layout.attention, g_mma_split) &&
                              fa_res_f >= (size_t) std::max(1, g_parallel) * k::attn_decode_mma_scratch(c.H, g_mma_split);
     if (alias_lg_kv) {
         W.fa_lg_cap = fa_res_f;
@@ -5972,8 +5989,8 @@ int main(int argc, char** argv) {
     else
         W.ex16 = work_alloc<uint16_t>(T_buf * C);
     W.w16 = work_alloc<uint16_t>((size_t)2 * c.F * C); // (one expert's tokens)
-    W.h16 = work_alloc<uint16_t>(std::max<size_t>(64, T_buf) * c.F);
-    W.y32 = work_alloc<float>(std::max<size_t>(64, T_buf) * C);
+    W.h16 = work_alloc<uint16_t>(std::max(layout.experts, T_buf) * c.F);
+    W.y32 = work_alloc<float>(std::max(layout.experts, T_buf) * C);
     if (g_tp)
         W.tp_h = work_alloc<uint16_t>(std::max<size_t>(64, S_buf) *
                                       c.F); // (one expert's tokens; the token path's <= 64 rows)
@@ -6032,7 +6049,7 @@ int main(int argc, char** argv) {
     W.gi_stamp.assign(c.E, 0);
     W.seen_late.assign(c.E, 0);
     W.gi_idx.assign(c.E, 0);
-    W.logits = dalloc<float>((size_t) 16 * c.n_rows);
+    W.logits = dalloc<float>((size_t) layout.logits * c.n_rows);
     if (c.n_pass > 1) {
         W.lp_pre = work_alloc<float>(Tm * C);
         W.lp_bank = work_alloc<float>((size_t)(n_core / c.block) * Tm *
@@ -6375,7 +6392,7 @@ int main(int argc, char** argv) {
         return v;
     };
 
-    if (serve && serve_maya && g_parallel > 1) {
+    if (multi) {
         // Multi-slot continuous batching server (--serve --parallel N): speaks Maya's multi protocol
         // ("READY <ctx> stop multi=<N>", GEN/GENI with rid=<id>, PP/T/DONE/ERR with <rid>, STOP <rid>, STOP, QUIT).
         // Global visits share a paged KV pool (g_kv_total_pages x 256 positions); sliding visits and conv histories
@@ -7942,11 +7959,7 @@ int main(int argc, char** argv) {
                               serve_maya ? req_lp_k : -1, (serve_maya && req_lp_k >= 0) ? &spec_lps : nullptr,
                               hyb_k >= 4 ? hyb_dr : nullptr);
                     if (hyb_k >= 4) {
-                        const int acc = (int) next.size() - 1;
-                        hybrid.steps++;
-                        hybrid.offered += (uint64_t) hyb_k;
-                        hybrid.accepted += (uint64_t) acc;
-                        hybrid.update_aimd(hyb_k, acc);
+                        hybrid.record(hyb_k, (int) next.size() - 1);
                     } else {
                         sctl.took_spec(B, (int) next.size() - 1, now() - ts, cur_P);
                     }
@@ -8008,12 +8021,14 @@ int main(int argc, char** argv) {
             if (suffix_stats.forwards)
                 std::fprintf(stderr, "suffix: %d target forwards verified %d inputs, accepted %d/%d proposals\n",
                              suffix_stats.forwards, suffix_stats.inputs, suffix_stats.accepted, suffix_stats.offered);
-            if (spec_on && getenv("IK2_STATS"))
+            if (spec_on && getenv("IK2_STATS")) {
                 std::fprintf(stderr, "speculative: %llu windows, %llu of %llu drafts accepted, %llu plain tokens\n",
                              (unsigned long long) sctl.steps, (unsigned long long) sctl.accepted,
                              (unsigned long long) sctl.drafted, (unsigned long long) sctl.plain);
-            const int rep_acc = suffix_stats.accepted + (int) (sctl.accepted - sctl_acc0);
-            const int rep_off = suffix_stats.offered + (int) (sctl.drafted - sctl_dr0);
+                hybrid.report();
+            }
+            const int rep_acc = suffix_stats.accepted + (int) (sctl.accepted - sctl_acc0 + hybrid.accepted);
+            const int rep_off = suffix_stats.offered + (int) (sctl.drafted - sctl_dr0 + hybrid.offered);
             if (serve_maya)
                 std::printf("DONE %d %zu %.1f %.1f %s %d %d %d\n", n_out, ids.size(), (t1 - t0) * 1e3,
                             (now() - t1) * 1e3, std::strcmp(reason, "cancelled") == 0 ? "cancel" : reason,
@@ -8239,11 +8254,7 @@ int main(int argc, char** argv) {
             spec_step(M, drafter, anchor, P, B, sc, std::vector<int>{}, next, 0, -1, nullptr,
                       hyb_k >= 4 ? hyb_dr : nullptr);
             if (hyb_k >= 4) {
-                const int acc = (int) next.size() - 1;
-                cli_hybrid.steps++;
-                cli_hybrid.offered += (uint64_t) hyb_k;
-                cli_hybrid.accepted += (uint64_t) acc;
-                cli_hybrid.update_aimd(hyb_k, acc);
+                cli_hybrid.record(hyb_k, (int) next.size() - 1);
             } else {
                 ctl.took_spec(B, (int) next.size() - 1, now() - ts, P);
             }
@@ -8255,12 +8266,7 @@ int main(int argc, char** argv) {
             P += (int) next.size();
             anchor = next.back();
         }
-        if (cli_hybrid.steps) {
-            std::fprintf(stderr, "hybrid_ngram4: %llu steps, accepted %llu/%llu (%.1f%%)\n",
-                         (unsigned long long) cli_hybrid.steps, (unsigned long long) cli_hybrid.accepted,
-                         (unsigned long long) cli_hybrid.offered,
-                         100.0 * (double) cli_hybrid.accepted / std::max<uint64_t>(1, cli_hybrid.offered));
-        }
+        cli_hybrid.report();
         for (size_t j = 0; j < out.size(); ++j) std::printf("%d%s", out[j], j + 1 < out.size() ? "," : "\n");
     } else if (drafter) {
         // draft 7 after the anchor, verify the 8 in one call, keep the agreeing prefix and the target's next token

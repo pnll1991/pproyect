@@ -2,7 +2,7 @@
 
 Ported from Sharker's Strata production setup (x.com/Sharker/status/2130712317155242135):
 a `reasoning_budget_tokens: 8192` clean <think> close (no 30K-60K token monologues) and
-zero CJK leakage in Spanish. qwen4_fast_iq is stateless + greedy, so the budget close is a
+zero CJK leakage in Spanish. qwen4_fast_iq uses greedy decoding, so the budget close is a
 prompt+partial continuation and the CJK ban is a one-steering-retry; the sampler-level
 logit_bias ban Strata wrappers apply is NOT possible here (see docs/QWEN4-STRATA-NOTES.md).
 
@@ -13,23 +13,19 @@ No GPU, no model: the engine REQ is faked with a scripted run_ids.
 from __future__ import annotations
 
 import sys
-import types
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-# Importing the wrapper must not pull real transformers (heavy, and only the tokenizer is
-# used, in Qwen4Engine.__init__ which these tests never construct).
-_stub = types.ModuleType("transformers")
-_stub.AutoTokenizer = object  # type: ignore[attr-defined]
-sys.modules["transformers"] = _stub
-
 from serve.qwen4_fast_server import (  # noqa: E402
     _cjk_leak,
+    _collapse_duplicate_tool_cycles,
     _generate_with_budget,
     _has_cjk,
+    _is_duplicate_tool_call,
+    _is_repeated_text,
     _messages_text,
     _resolve_reasoning_budget,
 )
@@ -100,7 +96,7 @@ class GenerateWithBudget(unittest.TestCase):
         out, closed = _generate_with_budget(run, self.PROMPT, 100, 4, STOP, THINK_END)
         self.assertTrue(closed)
         self.assertEqual(run.calls[1][0], self.PROMPT + [1, 2, 3, 4, THINK_END])
-        self.assertEqual(run.calls[1][1], 96)
+        self.assertEqual(run.calls[1][1], 95)  # the injected </think> uses one output slot
         self.assertEqual(out, [1, 2, 3, 4, THINK_END, 9, 9, EOS])
 
     def test_closed_think_at_budget_continues_without_injection(self):
@@ -196,6 +192,405 @@ class HandlerGuard(unittest.TestCase):
         })
         self.assertEqual(status, 400)
         self.assertEqual(eng.calls, 0)
+
+    def test_action_without_call_retries_with_tools(self):
+        class Engine:
+            calls = 0
+
+            def generate(self, messages, tools=None, **kwargs):
+                self.calls += 1
+                assert tools
+                text = "<think>ok</think>Voy a copiar el archivo."
+                if self.calls == 2:
+                    text += "<tool_call><function=bash><parameter=command>pwd</parameter></function></tool_call>"
+                return text, 20, 15
+
+        engine = Engine()
+        status, body = self._post(self._serve(engine), {
+            "messages": [{"role": "user", "content": "Verificá la carpeta primero"}],
+            "tools": [{"type": "function", "function": {"name": "bash"}}],
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(engine.calls, 2)
+        self.assertEqual(body["choices"][0]["finish_reason"], "tool_calls")
+
+    def test_new_command_with_repeated_intro(self):
+        intro = "Voy a copiar las DLL necesarias para completar la instalación."
+        class Engine:
+            calls = 0
+
+            def generate(self, messages, **kwargs):
+                self.calls += 1
+                return (f"<think>ok</think>{intro}<tool_call><function=bash>"
+                        "<parameter=command>cp lib2.dll target/</parameter></function></tool_call>", 20, 15)
+
+        engine = Engine()
+        status, body = self._post(self._serve(engine), {
+            "messages": [{"role": "user", "content": "Copialas"},
+                         {"role": "assistant", "content": intro, "tool_calls": [{
+                             "id": "a", "type": "function", "function": {"name": "bash",
+                             "arguments": {"command": "cp lib1.dll target/"}}}]},
+                         {"role": "tool", "tool_call_id": "a", "content": "OK"}],
+            "tools": [{"type": "function", "function": {"name": "bash"}}],
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(engine.calls, 1)
+        self.assertEqual(body["choices"][0]["finish_reason"], "tool_calls")
+
+    def test_near_duplicate_bash_loop_triggers_steering_and_clean_stop(self):
+        intro = "DataNodes tiene el formulario pero el POST da 404. Voy a **reparar el archivo español** y revisar el HTML."
+        cmd_prev = (
+            "# Verificar si hay un enlace de descarga directa en la página\n"
+            "curl -sL https://datanodes.to/abc -o /tmp/dn-page3.html && grep -i form /tmp/dn-page3.html"
+        )
+        cmd_loop = (
+            "# Verificar si hay un enlace de descarga directa en la página\n"
+            "# DataNodes puede requerir un token de sesión específico\n"
+            "curl -sL https://datanodes.to/abc -o /tmp/dn-page4.html && grep -i form /tmp/dn-page4.html"
+        )
+
+        class FakeEngine:
+            def __init__(self):
+                self.calls = 0
+
+            def generate(self, messages, max_tokens=8192, tools=None, effort="high", budget=None):
+                self.calls += 1
+                if self.calls <= 2:
+                    return (
+                        f"<think>retrying</think>{intro}"
+                        f"<tool_call><function=bash><parameter=command>{cmd_loop}</parameter></function></tool_call>",
+                        20,
+                        15,
+                    )
+                return "<think>done</think>No pude descargar el archivo porque DataNodes devolvió 404.", 20, 12
+
+        eng = FakeEngine()
+        port = self._serve(eng)
+        status, body = self._post(port, {
+            "messages": [
+                {"role": "user", "content": "Bajá el archivo"},
+                {
+                    "role": "assistant",
+                    "content": intro,
+                    "tool_calls": [{
+                        "id": "call_1",
+                        "type": "function",
+                        "function": {"name": "bash", "arguments": f'{{"command": {cmd_prev!r}}}'.replace("'", '"')},
+                    }],
+                },
+                {"role": "tool", "tool_call_id": "call_1", "content": "404 Not Found"},
+            ],
+            "tools": [{"type": "function", "function": {"name": "bash", "parameters": {"type": "object", "properties": {"command": {"type": "string"}}}}}],
+            "max_tokens": 512,
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(eng.calls, 2)
+        msg = body["choices"][0]["message"]
+        self.assertNotIn("tool_calls", msg)
+        self.assertIn("No se ejecutó", msg["content"])
+
+
+class SmartLoopGuard(unittest.TestCase):
+    def _bash_tc(self, cmd: str):
+        import json as _json
+        return [{"id": "call_x", "type": "function", "function": {"name": "bash", "arguments": _json.dumps({"command": cmd})}}]
+
+    def test_dn_page3_vs_dn_page4_with_extra_comments_is_near_duplicate(self):
+        cmd3 = (
+            "# Verificar si hay un enlace de descarga directa en la página\n"
+            "curl -sL 'https://datanodes.to/file' -o /tmp/dn-page3.html && grep -i action /tmp/dn-page3.html"
+        )
+        cmd4 = (
+            "# Verificar si hay un enlace de descarga directa en la página\n"
+            "# DataNodes puede requerir un token de sesión específico\n"
+            "curl -sL 'https://datanodes.to/file' -o /tmp/dn-page4.html && grep -i action /tmp/dn-page4.html"
+        )
+        msgs = [
+            {"role": "user", "content": "Descargá el archivo"},
+            {"role": "assistant", "content": "Probando", "tool_calls": self._bash_tc(cmd3)},
+            {"role": "tool", "tool_call_id": "call_x", "content": "404"},
+        ]
+        self.assertTrue(_is_duplicate_tool_call(self._bash_tc(cmd4), msgs))
+
+    def test_fuzzy_similarity_and_non_duplicates(self):
+        cmd_a = "curl -sL https://example.com/api/v1/items --max-time 10 -o /tmp/out1.json"
+        cmd_b = "curl -sSL https://example.com/api/v1/items --max-time 15 -o /tmp/out2.json"
+        cmd_diff = "ls -la /var/log/nginx && systemctl status nginx"
+        msgs = [
+            {"role": "user", "content": "Check"},
+            {"role": "assistant", "content": "", "tool_calls": self._bash_tc(cmd_a)},
+            {"role": "tool", "tool_call_id": "call_x", "content": "err"},
+        ]
+        self.assertTrue(_is_duplicate_tool_call(self._bash_tc(cmd_b), msgs))
+        self.assertFalse(_is_duplicate_tool_call(self._bash_tc(cmd_diff), msgs))
+
+    def test_pagination_read_is_not_flagged_as_duplicate(self):
+        tc1 = [{"id": "c1", "type": "function", "function": {"name": "read", "arguments": '{"path": "/tmp/a.py", "offset": 1, "limit": 100}'}}]
+        tc2 = [{"id": "c2", "type": "function", "function": {"name": "read", "arguments": '{"path": "/tmp/a.py", "offset": 101, "limit": 100}'}}]
+        msgs = [
+            {"role": "user", "content": "Read file"},
+            {"role": "assistant", "content": "", "tool_calls": tc1},
+            {"role": "tool", "tool_call_id": "c1", "content": "..."},
+        ]
+        self.assertFalse(_is_duplicate_tool_call(tc2, msgs))
+
+    def test_repeated_text_detection_and_turn_boundary(self):
+        intro = "DataNodes tiene el formulario pero el POST da 404. Voy a **reparar el archivo español** ahora."
+        msgs = [
+            {"role": "user", "content": "Primer turno"},
+            {"role": "assistant", "content": intro},
+            {"role": "user", "content": "Segundo turno"},
+            {"role": "assistant", "content": "Voy a revisar otra cosa distinta primero."},
+        ]
+        self.assertFalse(_is_repeated_text(intro, msgs))
+        msgs.append({"role": "assistant", "content": intro})
+        self.assertTrue(_is_repeated_text(intro, msgs))
+        self.assertFalse(_is_repeated_text("Corto", msgs))
+
+    def test_collapse_near_duplicate_cycles_keeps_latest(self):
+        msgs = [
+            {"role": "user", "content": "Go"},
+            {"role": "assistant", "content": "try 3", "tool_calls": self._bash_tc("curl https://x/a -o /tmp/dn-page3.html")},
+            {"role": "tool", "tool_call_id": "call_x", "content": "404-3"},
+            {"role": "assistant", "content": "try 4", "tool_calls": self._bash_tc("# note\ncurl https://x/a -o /tmp/dn-page4.html")},
+            {"role": "tool", "tool_call_id": "call_x", "content": "404-4"},
+        ]
+        collapsed = _collapse_duplicate_tool_cycles(msgs)
+        self.assertEqual(len(collapsed), 3)
+        self.assertEqual(collapsed[1]["content"], "try 4")
+        self.assertEqual(collapsed[2]["content"], "404-4")
+
+
+class StreamingAndSamplingServerTests(unittest.TestCase):
+    class ByteTok:
+        SPECIAL = {
+            248044: "<|im_end|>",
+            248046: "<|endoftext|>",
+            248068: "<think>",
+            248069: "</think>",
+        }
+
+        def encode_bytes(self, text: str) -> list[int]:
+            return list(text.encode("utf-8"))
+
+        def decode(self, ids, skip_special_tokens=False):
+            buf = bytearray()
+            parts = []
+            for tid in ids:
+                if tid in self.SPECIAL:
+                    if buf:
+                        parts.append(buf.decode("utf-8", errors="replace"))
+                        buf.clear()
+                    if not skip_special_tokens:
+                        parts.append(self.SPECIAL[tid])
+                elif 0 <= tid <= 255:
+                    buf.append(tid)
+                else:
+                    if buf:
+                        parts.append(buf.decode("utf-8", errors="replace"))
+                        buf.clear()
+                    parts.append(f"<tok:{tid}>")
+            if buf:
+                parts.append(buf.decode("utf-8", errors="replace"))
+            return "".join(parts)
+
+    def test_incremental_stream_emitter_utf8_and_tag_holdback(self):
+        import serve.qwen4_fast_server as server
+
+        tok = self.ByteTok()
+        tools = [{"type": "function", "function": {"name": "bash"}}]
+
+        # Case A: thinking_prefilled=True, split multi-byte UTF-8, split </think>, then prose + <tool_call>
+        em = server.IncrementalStreamEmitter(tok, thinking_prefilled=True, tools=tools, structured=False)
+        self.assertEqual(em.push([ord("R")]), [{"role": "assistant", "reasoning_content": "R"}])
+        # Incomplete UTF-8 lead byte 0xc3 for 'ñ' must be held back (no U+FFFD emitted)
+        self.assertEqual(em.push([0xC3]), [])
+        self.assertEqual(em.push([0xB1, ord("o")]), [{"reasoning_content": "ño"}])
+        # Partial '</thi' held until 'nk>' completes
+        self.assertEqual(em.push(tok.encode_bytes("</thi")), [])
+        self.assertEqual(
+            em.push(tok.encode_bytes("nk>Hola <tool_")),
+            [{"reasoning_content": ""}] if False else [{"content": "Hola "}],
+        )
+        # Tool call tag begins: nothing inside <tool_call>...</tool_call> leaks into prose
+        self.assertEqual(em.push(tok.encode_bytes("call><function=bash></function></tool_call>")), [])
+        self.assertEqual(em.push([], final=True), [])
+
+        # Case B: thinking_prefilled=False, split <think>, split <|im_end|> and special token strip
+        em2 = server.IncrementalStreamEmitter(tok, thinking_prefilled=False, tools=None, structured=False)
+        self.assertEqual(em2.push(tok.encode_bytes("<thi")), [])
+        self.assertEqual(em2.push(tok.encode_bytes("nk>Plan</thi")), [{"role": "assistant", "reasoning_content": "Plan"}])
+        self.assertEqual(em2.push(tok.encode_bytes("nk>Final <|im_")), [{"content": "Final "}])
+        self.assertEqual(em2.push(tok.encode_bytes("end|>") + [248044]), [])  # split & special token stripped cleanly
+        self.assertEqual(em2.push([], final=True), [])
+
+    def test_sampling_validation_and_passthrough(self):
+        import serve.qwen4_fast_server as server
+
+        base = {"model": "qwen4", "messages": [{"role": "user", "content": "Hola"}]}
+        for bad in (
+            {"temperature": -0.1},
+            {"temperature": 11.0},
+            {"top_p": 0.0},
+            {"top_p": 1.2},
+            {"top_k": -1},
+            {"min_p": 1.5},
+            {"repetition_penalty": 0.0},
+            {"presence_penalty": 2.5},
+            {"seed": "bad"},
+        ):
+            with self.assertRaises(server.InvalidRequest):
+                server._parse_request({**base, **bad}, ["qwen4"], 8192)
+
+        chat = server._parse_request(
+            {
+                **base,
+                "temperature": 0.6,
+                "top_k": 40,
+                "top_p": 0.95,
+                "min_p": 0.05,
+                "repetition_penalty": 1.1,
+                "presence_penalty": 0.2,
+                "seed": 42,
+            },
+            ["qwen4"],
+            8192,
+        )
+        self.assertEqual(chat.sampling.temperature, 0.6)
+        self.assertEqual(chat.sampling.top_k, 40)
+        self.assertEqual(chat.sampling.top_p, 0.95)
+        self.assertEqual(chat.sampling.min_p, 0.05)
+        self.assertEqual(chat.sampling.repetition_penalty, 1.1)
+        self.assertEqual(chat.sampling.presence_penalty, 0.2)
+        self.assertEqual(chat.sampling.seed, 42)
+
+    def test_http_streaming_incremental_tool_call_and_retry_and_error_safety(self):
+        import http.client
+        import http.server
+        import json
+        import threading
+        import serve.qwen4_fast_server as server
+
+        tok = self.ByteTok()
+
+        class FakeStreamEngine:
+            supports_streaming = True
+            supports_sampling = True
+            native_cjk_mask = True
+
+            def __init__(self):
+                self.tok = tok
+                self.calls = []
+                self.mode = "tool_ok"
+
+            def is_alive(self):
+                return True
+
+            def prepare_prompt(self, messages, **kwargs):
+                return [1, 2, 3]
+
+            def cancel(self, req_id=None):
+                pass
+
+            def generate_stream(self, messages, max_tokens=8192, tools=None, effort="high",
+                                budget=None, sampling=None, ban_cjk=False, cancel_event=None,
+                                on_chunk_ids=None, on_progress=None, on_req_id=None):
+                self.calls.append({"messages": messages, "sampling": sampling, "ban_cjk": ban_cjk})
+                if on_req_id:
+                    on_req_id(len(self.calls))
+                if on_progress:
+                    on_progress(512, 1024)
+                if self.mode == "post_header_err":
+                    if on_chunk_ids:
+                        on_chunk_ids(tok.encode_bytes("Parcial"))
+                    raise RuntimeError("boom after header")
+                if self.mode == "retry_then_ok" and len(self.calls) == 1:
+                    raw = "<think>hmm</think><tool_call><function=bash><parameter=command>pwd</parameter></tool_call"
+                    if on_chunk_ids:
+                        on_chunk_ids(tok.encode_bytes("Plan</think>Voy a hacer "))
+                    return "Plan</think>Voy a hacer ", 10, 8, "stop"
+                if self.mode == "retry_then_ok":
+                    raw = "Listo.</think>Respuesta final"
+                    if on_chunk_ids:
+                        on_chunk_ids(tok.encode_bytes(raw))
+                    return raw, 12, 9, "stop"
+
+                chunks = [
+                    tok.encode_bytes("Pienso "),
+                    [0xC3],
+                    [0xA1, ord(" "), 248069],
+                    tok.encode_bytes("Listo "),
+                    tok.encode_bytes('<tool_call><function=bash><parameter=command>pwd</parameter></function></tool_call>'),
+                ]
+                for c in chunks:
+                    if on_chunk_ids:
+                        on_chunk_ids(c)
+                full = tok.decode([x for c in chunks for x in c], skip_special_tokens=False)
+                return full, 10, 25, "stop"
+
+        eng = FakeStreamEngine()
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), server.make_handler(eng, ["qwen4"]))
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(lambda: (srv.shutdown(), srv.server_close()))
+        port = srv.server_address[1]
+
+        def post(payload):
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            conn.request("POST", "/v1/chat/completions", json.dumps(payload), {"Content-Type": "application/json"})
+            resp = conn.getresponse()
+            raw = resp.read().decode("utf-8")
+            conn.close()
+            return resp.status, raw
+
+        status, raw = post({
+            "model": "qwen4",
+            "stream": True,
+            "temperature": 0.6,
+            "seed": 42,
+            "messages": [{"role": "user", "content": "Ejecutá pwd"}],
+            "tools": [{"type": "function", "function": {"name": "bash", "parameters": {"type": "object"}}}],
+        })
+        self.assertEqual(status, 200)
+        self.assertIn(": prefill 512/1024", raw)
+        self.assertIn("data: [DONE]", raw)
+        frames = [json.loads(line[6:]) for line in raw.splitlines() if line.startswith("data: {")]
+        reasoning = "".join(f["choices"][0]["delta"].get("reasoning_content", "") for f in frames)
+        content = "".join(f["choices"][0]["delta"].get("content", "") for f in frames)
+        tcs = [tc for f in frames for tc in f["choices"][0]["delta"].get("tool_calls", [])]
+        self.assertEqual(reasoning, "Pienso á ")
+        self.assertEqual(content, "Listo ")
+        self.assertNotIn("\ufffd", reasoning + content)
+        self.assertEqual(len(tcs), 1)
+        self.assertEqual(tcs[0]["function"]["name"], "bash")
+        self.assertEqual(frames[-1]["choices"][0]["finish_reason"], "tool_calls")
+        self.assertTrue(eng.calls[0]["ban_cjk"])
+        self.assertEqual(eng.calls[0]["sampling"].seed, 42)
+
+        # Retry case: buffered retry must NOT emit duplicate role or reasoning_content frames
+        eng.calls.clear()
+        eng.mode = "retry_then_ok"
+        status2, raw2 = post({
+            "model": "qwen4",
+            "stream": True,
+            "messages": [{"role": "user", "content": "Hacé algo"}],
+            "tools": [{"type": "function", "function": {"name": "bash", "parameters": {"type": "object"}}}],
+        })
+        self.assertEqual(status2, 200)
+        frames2 = [json.loads(line[6:]) for line in raw2.splitlines() if line.startswith("data: {")]
+        roles2 = [f["choices"][0]["delta"]["role"] for f in frames2 if "role" in f["choices"][0]["delta"]]
+        self.assertEqual(roles2, ["assistant"])
+        self.assertEqual(frames2[-1]["choices"][0]["finish_reason"], "stop")
+
+        # Post-header error must NOT emit a second HTTP status line into the SSE body
+        eng.mode = "post_header_err"
+        status3, raw3 = post({
+            "model": "qwen4",
+            "stream": True,
+            "messages": [{"role": "user", "content": "Falla"}],
+        })
+        self.assertEqual(status3, 200)
+        self.assertNotIn("HTTP/1.0 503", raw3)
+        self.assertNotIn("Generation failed", raw3)
 
 
 if __name__ == "__main__":

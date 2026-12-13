@@ -4,24 +4,41 @@ from __future__ import annotations
 
 import argparse
 import copy
+import difflib
 import http.server
 import json
 import os
 import re
-import subprocess
 import sys
 import threading
 import time
 import uuid
+from dataclasses import dataclass
 from typing import Any
 
-from transformers import AutoTokenizer
+if __package__:
+    from .qwen4_runtime import (
+        VOCAB_SIZE,
+        ContextLimit,
+        InvalidRequest,
+        Qwen4Engine,
+        SamplingConfig,
+        _generate_with_budget,
+    )
+else:  # python serve/qwen4_fast_server.py
+    from qwen4_runtime import (
+        VOCAB_SIZE,
+        ContextLimit,
+        InvalidRequest,
+        Qwen4Engine,
+        SamplingConfig,
+        _generate_with_budget,
+    )
 
 
-_THINK_RE = re.compile(r"<think>(.*?)</think>", re.DOTALL)
 _TOOL_CALL_BLOCK_RE = re.compile(r"<tool_call>\s*(.*?)\s*</tool_call>", re.DOTALL)
 _FUNC_RE = re.compile(r"<function=([^>\s]+)>\s*(.*?)\s*</function>", re.DOTALL)
-_PARAM_RE = re.compile(r"<parameter=([^>\s]+)>\s?(.*?)\s?</parameter>", re.DOTALL)
+_PARAM_RE = re.compile(r"<parameter=([^>\s]+)>(?:\r?\n)?(.*?)(?:\r?\n)?</parameter>", re.DOTALL)
 _SPECIAL_TOK_RE = re.compile(r"<\|[^|]+\|>")
 _CTRL_INJECT_RE = re.compile(r"<\|(im_start|im_end|endoftext)\|>")
 # CJK stray-character ranges (Han, Hiragana/Katakana, Hangul syllables). Latin-script Spanish
@@ -30,6 +47,11 @@ _CJK_RE = re.compile(r"[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff]")
 _BUDGET_KEYS = ("reasoning_budget_tokens", "thinking_token_budget", "thinking_budget",
                 "thinking_budget_tokens")
 DEFAULT_REASONING_BUDGET = 8192
+MAX_BODY_BYTES = 32 * 1024 * 1024
+
+
+class ToolChoiceError(Exception):
+    """The model failed to produce a complete, permitted call."""
 
 
 def _resolve_reasoning_budget(req: dict[str, Any], effort: str,
@@ -40,8 +62,6 @@ def _resolve_reasoning_budget(req: dict[str, Any], effort: str,
     `reasoning_budget_tokens`, else `thinking_token_budget` / `thinking_budget` /
     `thinking_budget_tokens`, else the server-configured default. 0 means "no budget".
     """
-    if effort == "off":
-        return None
     value: Any = None
     for key in _BUDGET_KEYS:
         if isinstance(req, dict) and req.get(key) is not None:
@@ -51,33 +71,9 @@ def _resolve_reasoning_budget(req: dict[str, Any], effort: str,
         value = configured
     if isinstance(value, float) and value.is_integer():
         value = int(value)
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise ValueError(f"reasoning_budget_tokens={value!r}: expected a whole number of tokens (0: no budget)")
-    return value if value > 0 else None
-
-
-def _generate_with_budget(run_ids, prompt_ids: list[int], max_tokens: int,
-                          budget: int | None, stop_ids: set[int],
-                          think_end_id: int | None) -> tuple[list[int], bool]:
-    """Generate up to `max_tokens`, closing an over-budget <think> cleanly.
-
-    `run_ids(ids, max_new) -> raw output ids` is one stateless engine REQ. When the first
-    phase fills the budget without the engine stopping, continuation replays
-    prompt+partial (plus the </think> id if the think block is still open) - the same
-    "close the thinking, go on answering" Strata does in-stream, at the cost of one
-    re-prefill, only on requests that actually blow the budget.
-    Returns (combined raw output ids, budget-closed-the-think).
-    """
-    if not budget or budget >= max_tokens:
-        return list(run_ids(prompt_ids, max_tokens)), False
-    out = list(run_ids(prompt_ids, budget))
-    stopped = len(out) < budget or (bool(out) and out[-1] in stop_ids)
-    if stopped:
-        return out, False
-    closed = think_end_id is not None and think_end_id in out
-    inject = [] if closed else ([think_end_id] if think_end_id is not None else [])
-    rest = list(run_ids(prompt_ids + out + inject, max_tokens - budget))
-    return out + inject + rest, not closed
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise InvalidRequest("reasoning_budget_tokens must be a non-negative integer (0 disables the budget)")
+    return value if value > 0 and effort != "off" else None
 
 
 def _has_cjk(text: str | None) -> bool:
@@ -85,20 +81,7 @@ def _has_cjk(text: str | None) -> bool:
 
 
 def _messages_text(messages: list[dict[str, Any]] | None) -> str:
-    parts: list[str] = []
-    for msg in messages or []:
-        if not isinstance(msg, dict):
-            continue
-        c = msg.get("content")
-        if isinstance(c, str):
-            parts.append(c)
-        elif isinstance(c, list):
-            for part in c:
-                if isinstance(part, dict) and isinstance(part.get("text"), str):
-                    parts.append(part["text"])
-                elif isinstance(part, str):
-                    parts.append(part)
-    return "\n".join(parts)
+    return "\n".join(_msg_text_content(msg) for msg in messages or [] if isinstance(msg, dict))
 
 
 def _cjk_leak(content: str, reasoning: str, messages: list[dict[str, Any]] | None) -> bool:
@@ -110,6 +93,15 @@ def _cjk_leak(content: str, reasoning: str, messages: list[dict[str, Any]] | Non
 def _sanitize_ctrl(s: str) -> str:
     """Prevent literal <|im_start|>/<|im_end|> inside file/tool outputs from corrupting chat turns."""
     return _CTRL_INJECT_RE.sub("<\u200b|\\1|>", s)
+
+
+_LEADING_COMMENTS = re.compile(r"\A(?:[ \t]*#[^\n]*\n)+")
+_ACTION_ONLY = re.compile(
+    r"^(?:ahora\s+)?(?:voy a|procedo a|i(?: will|'ll|’ll))\s+"
+    r"(?:copiar|ejecutar|revisar|verificar|probar|instalar|mover|copy|run|check|test|install|move)\b"
+    r"[^!?\n]{0,220}$", re.I
+)
+_WS_RE = re.compile(r"\s+")
 
 
 def _tc_signature(tcs: list[dict[str, Any]] | None) -> list[tuple[str, str]]:
@@ -129,6 +121,65 @@ def _tc_signature(tcs: list[dict[str, Any]] | None) -> list[tuple[str, str]]:
                 args_str = json.dumps(args, sort_keys=True)
             sig.append((str(fn.get("name", "")), args_str))
     return sig
+
+
+def _parse_tc_args(raw_args: Any) -> Any:
+    if isinstance(raw_args, str):
+        s = raw_args.strip()
+        if not s:
+            return {}
+        try:
+            return json.loads(s)
+        except Exception:
+            return s
+    return raw_args
+
+
+def _shell_key(command: str) -> str:
+    # Preserve filenames, flags and numbers except for curl scratch downloads.
+    command = _LEADING_COMMENTS.sub("", command)
+    if command.startswith("curl "):
+        for path in re.findall(r" -o (/tmp/[\w.-]+?\d+\.\w+)(?=\s|$)", command):
+            command = command.replace(path, re.sub(r"\d+(?=\.\w+$)", "<N>", path))
+            command = re.sub(r" --max-time \d+\b", " --max-time <N>", command)
+            command = command.replace("curl -sSL ", "curl -sL ", 1)
+    return command
+
+
+def _action_only(content: str, tools: Any, structured: bool) -> bool:
+    text = content.strip()
+    return bool(tools and not structured
+                and _ACTION_ONLY.fullmatch(text) and not re.search(r"\.\s", text))
+
+
+def _tool_calls_similar(
+    tcs_a: list[dict[str, Any]] | None,
+    tcs_b: list[dict[str, Any]] | None,
+) -> bool:
+    if not tcs_a or not tcs_b or len(tcs_a) != len(tcs_b):
+        return False
+    for tc_a, tc_b in zip(tcs_a, tcs_b):
+        fn_a = tc_a.get("function") if isinstance(tc_a, dict) else None
+        fn_b = tc_b.get("function") if isinstance(tc_b, dict) else None
+        if not isinstance(fn_a, dict) or not isinstance(fn_b, dict):
+            return False
+        name_a = str(fn_a.get("name", ""))
+        name_b = str(fn_b.get("name", ""))
+        if not name_a or name_a != name_b:
+            return False
+        raw_a = _parse_tc_args(fn_a.get("arguments", ""))
+        raw_b = _parse_tc_args(fn_b.get("arguments", ""))
+        if raw_a == raw_b:
+            continue
+        if name_a != "bash" or not isinstance(raw_a, dict) or not isinstance(raw_b, dict):
+            return False
+        if not all(isinstance(args.get("command"), str) for args in (raw_a, raw_b)):
+            return False
+        if any(raw_a.get(k) != raw_b.get(k) for k in (raw_a.keys() | raw_b.keys()) - {"command", "description"}):
+            return False
+        if _shell_key(raw_a["command"]) != _shell_key(raw_b["command"]):
+            return False
+    return True
 
 
 def _resolve_reasoning_effort(req: dict[str, Any]) -> str:
@@ -169,24 +220,27 @@ def _resolve_reasoning_effort(req: dict[str, Any]) -> str:
 
 
 def _collapse_duplicate_tool_cycles(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Collapse consecutive identical (assistant tool_calls + tool results) loop cycles in polluted history."""
-    groups: list[tuple[list[tuple[str, str]] | None, list[dict[str, Any]]]] = []
+    """Collapse consecutive identical or near-duplicate (assistant tool_calls + tool results) loop cycles."""
+    groups: list[tuple[list[dict[str, Any]] | None, list[dict[str, Any]]]] = []
     i = 0
     n = len(messages)
     while i < n:
         m = messages[i]
         if m.get("role") == "assistant" and m.get("tool_calls"):
-            sig = _tc_signature(m.get("tool_calls"))
+            tcs = m.get("tool_calls")
             cycle = [m]
             j = i + 1
             while j < n and messages[j].get("role") == "tool":
                 cycle.append(messages[j])
                 j += 1
-            if sig and groups and groups[-1][0] == sig:
-                # Replace immediate duplicate cycle with the latest one so induction heads don't loop
-                groups[-1] = (sig, cycle)
+            if tcs and groups and groups[-1][0] is not None and (
+                _tc_signature(groups[-1][0]) == _tc_signature(tcs)
+                or _tool_calls_similar(groups[-1][0], tcs)
+            ):
+                # Replace immediate duplicate/near-duplicate cycle with the latest one so induction heads don't loop
+                groups[-1] = (tcs, cycle)
             else:
-                groups.append((sig, cycle))
+                groups.append((tcs, cycle))
             i = j
         else:
             groups.append((None, [m]))
@@ -243,32 +297,12 @@ def _normalize_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return _collapse_duplicate_tool_cycles(cleaned)
 
 
-def _tool_param_types(tools: list[dict[str, Any]] | None) -> dict[str, dict[str, str]]:
-    """Map tool_name -> {param_name: json_schema_type} for type-aware XML parameter coercion."""
-    schema_map: dict[str, dict[str, str]] = {}
-    if not tools:
-        return schema_map
-    for t in tools:
-        fn = t.get("function") if isinstance(t, dict) and isinstance(t.get("function"), dict) else t
-        if not isinstance(fn, dict):
-            continue
-        name = fn.get("name")
-        params = fn.get("parameters")
-        if not name or not isinstance(params, dict):
-            continue
-        props = params.get("properties")
-        if isinstance(props, dict):
-            schema_map[name] = {
-                k: v.get("type", "") for k, v in props.items() if isinstance(v, dict)
-            }
-    return schema_map
-
-
 def _coerce_param(val: str, expected_type: str | None) -> Any:
-    s = val.strip("\r\n")
+    # _PARAM_RE already removed the template's single pair of delimiter newlines.
+    # Whitespace in a string (for example, an edit tool's replacement) is data.
     if expected_type == "string":
-        return s
-    st = s.strip()
+        return val
+    st = val.strip()
     if expected_type in ("integer", "number", "boolean", "array", "object") or (
         not expected_type and (st in ("true", "false", "null") or st.startswith(("{", "[")))
     ):
@@ -276,200 +310,568 @@ def _coerce_param(val: str, expected_type: str | None) -> Any:
             return json.loads(st)
         except Exception:
             pass
-    return s
+    return val
+
+
+def _parse_tool_batch(
+    text: str, tools: list[dict[str, Any]],
+) -> tuple[str, list[dict[str, Any]]] | None:
+    """Return prose and complete calls, or None for a rejected tool batch."""
+    if text.startswith("<function="):
+        # Some generations omit the wrapper around a standalone function.
+        start = 0
+        batch = "<tool_call>" + text + "</tool_call>"
+    else:
+        start = text.find("<tool_call>")
+        if start < 0:
+            return text, []
+        intro = text[:start]
+        batch = text[start:]
+        # The template can append calls directly to prose. Quoted examples
+        # and mentions of the tag itself are ordinary answer text.
+        if (intro.count("```") % 2 or intro.count("~~~") % 2 or intro.count("`") % 2
+                or (intro.endswith("``") and batch.endswith("``"))):
+            return text, []
+        if intro and "<function=" not in batch and "</tool_call>" not in batch:
+            return text, []
+        if text.startswith(("{", "[", '"')):
+            try:
+                json.loads(text)
+            except (ValueError, RecursionError):
+                pass
+            else:
+                return text, []
+
+    functions = [tool.get("function", tool) for tool in tools]
+    schemas = {fn["name"]: fn.get("parameters") or {} for fn in functions}
+    calls = []
+    pos = 0
+    for block in _TOOL_CALL_BLOCK_RE.finditer(batch):
+        if batch[pos:block.start()].strip():
+            return None
+        pos = block.end()
+        # The template emits one function per tool_call. Parameter values may
+        # contain arbitrary code, so only parse the known outer delimiters.
+        fn = _FUNC_RE.fullmatch(block.group(1))
+        if not fn or fn[1] not in schemas:
+            return None
+        name, body = fn.groups()
+        schema = schemas[name]
+        props = schema.get("properties", {})
+        args = {}
+        offset = 0
+        for param in _PARAM_RE.finditer(body):
+            key, value = param.groups()
+            if body[offset:param.start()].strip() or key in args or "<parameter=" in value:
+                return None
+            offset = param.end()
+            prop = props.get(key)
+            args[key] = _coerce_param(value, prop.get("type") if isinstance(prop, dict) else None)
+        if body[offset:].strip() or not all(k in args for k in schema.get("required", [])):
+            return None
+        if (schema.get("additionalProperties") is False and not schema.get("patternProperties")
+                and args.keys() - props.keys()):
+            return None
+        try:
+            arguments = json.dumps(args, ensure_ascii=False, allow_nan=False)
+        except (ValueError, RecursionError):
+            return None
+        calls.append({
+            "id": f"call_{uuid.uuid4().hex[:12]}",
+            "type": "function",
+            "function": {"name": name, "arguments": arguments},
+        })
+    if not calls or batch[pos:].strip():
+        return None
+    return text[:start].strip(), calls
 
 
 def _parse_model_output(
     raw_text: str,
     tools: list[dict[str, Any]] | None = None,
     thinking_prefilled: bool = False,
-) -> tuple[str, str, list[dict[str, Any]], bool]:
-    """Parse Qwen4 output into (content, reasoning_content, openai_tool_calls, unclosed_think)."""
-    reasoning_parts: list[str] = []
-
-    def _collect_think(m: re.Match[str]) -> str:
-        r = m.group(1).strip()
-        if r:
-            reasoning_parts.append(r)
-        return ""
-
-    text = _THINK_RE.sub(_collect_think, raw_text)
-    unclosed_think = False
-    if "</think>" in text:
-        pre, post = text.split("</think>", 1)
-        pre = pre.replace("<think>", "").strip()
-        if pre:
-            reasoning_parts.append(pre)
-        text = post
-    elif thinking_prefilled and not reasoning_parts:
-        # Generation hit max_tokens inside <think> before emitting </think>
-        unclosed_think = True
-        pre = _SPECIAL_TOK_RE.sub("", text.replace("<think>", "")).strip()
-        if pre:
-            reasoning_parts.append(pre)
-        text = ""
-
-    param_types = _tool_param_types(tools)
-    tool_calls: list[dict[str, Any]] = []
-
-    def _extract_funcs(block: str) -> None:
-        for fm in _FUNC_RE.finditer(block):
-            fn_name = fm.group(1).strip()
-            body = fm.group(2)
-            expected = param_types.get(fn_name, {})
-            args: dict[str, Any] = {}
-            for pm in _PARAM_RE.finditer(body):
-                p_name = pm.group(1).strip()
-                p_val = pm.group(2)
-                args[p_name] = _coerce_param(p_val, expected.get(p_name))
-            tool_calls.append({
-                "id": f"call_{uuid.uuid4().hex[:12]}",
-                "type": "function",
-                "function": {
-                    "name": fn_name,
-                    "arguments": json.dumps(args, ensure_ascii=False),
-                },
-            })
-
-    def _consume_tool_block(m: re.Match[str]) -> str:
-        _extract_funcs(m.group(1))
-        return ""
-
-    text = _TOOL_CALL_BLOCK_RE.sub(_consume_tool_block, text)
-    if not tool_calls and "<function=" in text:
-        def _consume_bare_func(m: re.Match[str]) -> str:
-            _extract_funcs(m.group(0))
-            return ""
-        text = _FUNC_RE.sub(_consume_bare_func, text)
-
-    content = _SPECIAL_TOK_RE.sub("", text).strip()
-    reasoning = "\n".join(reasoning_parts).strip()
-    return content, reasoning, tool_calls, unclosed_think
+) -> tuple[str, str, list[dict[str, Any]] | None, bool]:
+    """Separate the initial reasoning segment before looking for any tool calls."""
+    text = raw_text.strip()
+    reasoning = ""
+    if thinking_prefilled or text.startswith("<think>"):
+        reasoning, end, text = text.removeprefix("<think>").partition("</think>")
+        reasoning = _SPECIAL_TOK_RE.sub("", reasoning).strip()
+        if not end:
+            if tools and ("<tool_call>" in reasoning or "<function=" in reasoning):
+                reasoning = ""
+            return "", reasoning, [], True
+    text = text.strip()
+    parsed = _parse_tool_batch(text, tools) if tools else (text, [])
+    if parsed is None:
+        # Never expose a rejected batch, even when generation hit the cap.
+        return "", "", None, False
+    content, calls = parsed
+    return _SPECIAL_TOK_RE.sub("", content).strip(), reasoning, calls, False
 
 
-def _is_duplicate_tool_call(cur_tcs: list[dict[str, Any]], messages: list[dict[str, Any]]) -> bool:
-    """True only when the exact same tool_calls signature was already executed since the last user turn."""
+def _is_duplicate_tool_call(
+    cur_tcs: list[dict[str, Any]],
+    messages: list[dict[str, Any]],
+) -> bool:
+    """Compare with the last completed batch. A read after an edit is useful again."""
     cur_sig = _tc_signature(cur_tcs)
     if not cur_sig:
         return False
-    # Collect tool call signatures since the last user message
-    recent_sigs: list[list[tuple[str, str]]] = []
+    results = set()
+    for m in reversed(messages):
+        if m.get("role") == "tool":
+            results.add(m.get("tool_call_id"))
+            continue
+        if m.get("role") != "assistant" or not m.get("tool_calls"):
+            break
+        prev_tcs = m["tool_calls"]
+        return (bool(results) and all(tc.get("id") in results for tc in prev_tcs)
+                and (_tc_signature(prev_tcs) == cur_sig or _tool_calls_similar(cur_tcs, prev_tcs)))
+    return False
+
+
+def _msg_text_content(msg: dict[str, Any]) -> str:
+    c = msg.get("content")
+    if isinstance(c, str):
+        return c
+    if isinstance(c, list):
+        parts: list[str] = []
+        for part in c:
+            if isinstance(part, dict) and isinstance(part.get("text"), str):
+                parts.append(part["text"])
+            elif isinstance(part, str):
+                parts.append(part)
+        return "\n".join(parts)
+    return ""
+
+
+def _is_repeated_text(
+    content: str,
+    messages: list[dict[str, Any]],
+    threshold: float = 0.85,
+    min_len: int = 40,
+) -> bool:
+    """True when the assistant repeats substantively the same prose/intro text from earlier in the active user turn."""
+    norm_cur = _WS_RE.sub(" ", content or "").strip()
+    if len(norm_cur) < min_len:
+        return False
     for m in reversed(messages):
         if not isinstance(m, dict):
             continue
         if m.get("role") == "user":
             break
-        if m.get("role") == "assistant" and m.get("tool_calls"):
-            s = _tc_signature(m.get("tool_calls"))
-            if s:
-                recent_sigs.append(s)
-    return cur_sig in recent_sigs
+        if m.get("role") == "assistant":
+            norm_prev = _WS_RE.sub(" ", _msg_text_content(m)).strip()
+            if len(norm_prev) < min_len:
+                continue
+            # Bound quadratic fuzzy matching to short intros, never long code or logs.
+            if norm_cur == norm_prev or (max(len(norm_cur), len(norm_prev)) <= 512 and
+                    difflib.SequenceMatcher(None, norm_cur, norm_prev).ratio() >= threshold):
+                return True
+    return False
 
 
-class Qwen4Engine:
-    def __init__(self, bin_path: str, model: str, ple: str, dflash: str, tokenizer_dir: str,
-                 max_seq: int = 131072, kv: str = "int8", cvec: str | None = None):
-        self.tok = AutoTokenizer.from_pretrained(tokenizer_dir)
-        self.lock = threading.Lock()
-        env = os.environ.copy()
-        # Prefer the toolkit the binary was built against when present; harmless elsewhere.
-        for cuda_lib in (os.environ.get("CUDA_HOME") and os.path.join(os.environ["CUDA_HOME"], "lib64"), "/opt/cuda/lib64"):
-            if cuda_lib and os.path.isdir(cuda_lib):
-                env["LD_LIBRARY_PATH"] = cuda_lib + ":" + env.get("LD_LIBRARY_PATH", "")
-                break
-        cmd = [
-            bin_path,
-            "--model", model,
-            "--ple-gguf", ple,
-            "--dflash", dflash,
-            "--max-seq", str(max_seq),
-            "--kv", kv,
-            "--mode", "serve",
-        ]
-        if cvec and os.path.exists(cvec):
-            cmd += ["--cvec", cvec]
-        print(f"[qwen4_fast_server] Launching: {' '.join(cmd)}", flush=True)
-        self.proc = subprocess.Popen(
-            cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=sys.stderr,
-            text=True, bufsize=1, env=env,
+@dataclass(frozen=True)
+class ChatRequest:
+    messages: list[dict[str, Any]]
+    model: str
+    stream: bool
+    max_tokens: int
+    effort: str
+    budget: int | None
+    tools: list[dict[str, Any]] | None
+    require_tool: bool
+    guard_cjk: bool
+    structured: bool
+    sampling: SamplingConfig = SamplingConfig()
+
+
+def _parse_num(req: dict[str, Any], key: str, default: float, lo: float, hi: float,
+               *, gt_lo: bool = False) -> float:
+    raw = req.get(key)
+    if raw is None:
+        return default
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        raise InvalidRequest(f"{key} must be a number")
+    val = float(raw)
+    if val != val or val in (float("inf"), float("-inf")):
+        raise InvalidRequest(f"{key} must be finite")
+    if (val <= lo if gt_lo else val < lo) or val > hi:
+        op = ">" if gt_lo else ">="
+        raise InvalidRequest(f"{key} must satisfy {op} {lo} and <= {hi}")
+    return val
+
+
+def _parse_sampling(req: dict[str, Any]) -> SamplingConfig:
+    temp = _parse_num(req, "temperature", 0.0, 0.0, 10.0)
+    top_p = _parse_num(req, "top_p", 1.0, 0.0, 1.0, gt_lo=True)
+    min_p = _parse_num(req, "min_p", 0.0, 0.0, 1.0)
+    rep_pen = _parse_num(req, "repetition_penalty", 1.0, 0.5, 2.0)
+    pres_pen = _parse_num(req, "presence_penalty", 0.0, -2.0, 2.0)
+    raw_k = req.get("top_k")
+    if raw_k is None:
+        top_k = 0
+    else:
+        if isinstance(raw_k, bool) or not isinstance(raw_k, int) or raw_k < 0 or raw_k > VOCAB_SIZE:
+            raise InvalidRequest(f"top_k must be an integer in [0, {VOCAB_SIZE}]")
+        top_k = raw_k
+    raw_seed = req.get("seed")
+    if raw_seed is None:
+        seed = None
+    else:
+        if isinstance(raw_seed, bool) or not isinstance(raw_seed, int) or raw_seed < 0:
+            raise InvalidRequest("seed must be a non-negative integer")
+        seed = raw_seed
+    no_cache = req.get("no_cache", False)
+    if not isinstance(no_cache, bool):
+        raise InvalidRequest("no_cache must be a boolean")
+    return SamplingConfig(
+        temperature=temp,
+        top_k=top_k,
+        top_p=top_p,
+        min_p=min_p,
+        repetition_penalty=rep_pen,
+        presence_penalty=pres_pen,
+        seed=seed,
+        no_cache=no_cache,
+    )
+
+
+def _parse_request(req: Any, model_ids: list[str], configured_budget: int) -> ChatRequest:
+    if not isinstance(req, dict):
+        raise InvalidRequest("Expected a JSON object")
+    messages = req.get("messages")
+    if not isinstance(messages, list) or not messages:
+        raise InvalidRequest("messages must be a non-empty array")
+    for msg in messages:
+        if not isinstance(msg, dict) or msg.get("role") not in ("system", "developer", "user", "assistant", "tool"):
+            raise InvalidRequest("Invalid message or unsupported role")
+        content = msg.get("content")
+        if isinstance(content, list):
+            if not all(isinstance(part, str) or (isinstance(part, dict) and part.get("type") == "text"
+                       and isinstance(part.get("text"), str)) for part in content):
+                raise InvalidRequest("This engine supports text content only")
+        elif content is not None and not isinstance(content, str):
+            raise InvalidRequest("Invalid message content")
+        if msg.get("tool_call_id") is not None and not isinstance(msg["tool_call_id"], str):
+            raise InvalidRequest("tool_call_id must be a string")
+        calls = msg.get("tool_calls")
+        if calls is not None and (not isinstance(calls, list) or not all(
+                isinstance(tc, dict) and isinstance(tc.get("function"), dict)
+                and isinstance(tc.get("id", ""), str) for tc in calls)):
+            raise InvalidRequest("Invalid tool_calls history")
+
+    model = req.get("model") or model_ids[0]
+    if model not in model_ids:
+        raise InvalidRequest("Unknown model. See /v1/models for the available names")
+    stream = req.get("stream", False)
+    if not isinstance(stream, bool):
+        raise InvalidRequest("stream must be a boolean")
+    effort = _resolve_reasoning_effort(req)
+    budget = _resolve_reasoning_budget(req, effort, configured_budget)
+    limits = [req[k] for k in ("max_tokens", "max_completion_tokens") if req.get(k) is not None]
+    if any(type(n) is not int or n <= 0 for n in limits):
+        raise InvalidRequest("Token limits must be positive integers")
+    max_tokens = min(limits, default=8192 if effort != "off" else 4096)
+
+    tools = req.get("tools")
+    if tools is not None and not isinstance(tools, list):
+        raise InvalidRequest("tools must be an array")
+    by_name = {}
+    for tool in tools or []:
+        fn = tool.get("function", tool) if isinstance(tool, dict) else None
+        name = fn.get("name") if isinstance(fn, dict) else None
+        if not isinstance(name, str) or not name or name in by_name:
+            raise InvalidRequest("Each tool needs a unique function name")
+        schema = fn.get("parameters")
+        if schema is not None:
+            if not isinstance(schema, dict) or not isinstance(schema.get("properties", {}), dict):
+                raise InvalidRequest("Tool parameters and properties must be objects")
+            required = schema.get("required", [])
+            if not isinstance(required, list) or not all(isinstance(k, str) for k in required):
+                raise InvalidRequest("Tool required must be an array of property names")
+        by_name[name] = tool
+    choice = req.get("tool_choice")
+    if choice == "none":
+        tools = None
+    elif isinstance(choice, dict):
+        fn = choice.get("function")
+        name = fn.get("name") if isinstance(fn, dict) else None
+        if not isinstance(name, str) or name not in by_name:
+            raise InvalidRequest("tool_choice must name a declared function")
+        tools = [by_name[name]]
+    elif choice not in (None, "auto", "required") or (choice == "required" and not tools):
+        raise InvalidRequest("Invalid tool_choice")
+    sampling = _parse_sampling(req)
+    return ChatRequest(messages, model, stream, max_tokens, effort, budget, tools,
+                       choice == "required" or isinstance(choice, dict),
+                       req.get("logit_bias") is None and not req.get("allow_cjk"),
+                       bool(req.get("response_format")),
+                       sampling)
+
+
+def _trailing_partial_prefix(text: str, targets: tuple[str, ...]) -> int:
+    """Return length of longest trailing suffix in `text` that is a proper prefix of any target."""
+    keep = 0
+    max_probe = max((len(t) - 1 for t in targets), default=0)
+    tail = text[-max_probe:] if max_probe > 0 else ""
+    for k in range(1, len(tail) + 1):
+        sub = tail[-k:]
+        if any(t.startswith(sub) and sub != t for t in targets):
+            keep = k
+    return keep
+
+
+def _trailing_incomplete_special(text: str) -> int:
+    """Hold back an unfinished <|...|> tag or incomplete UTF-8 replacement char."""
+    if text.endswith("\ufffd"):
+        return len(text) - len(text.rstrip("\ufffd"))
+    idx = text.rfind("<|")
+    if idx >= 0 and "|>" not in text[idx:]:
+        if len(text) - idx <= 32:
+            return len(text) - idx
+    return 0
+
+
+class IncrementalStreamEmitter:
+    """Split token-ID stream into live reasoning/content deltas and validated tool_calls."""
+
+    def __init__(self, tok: Any, thinking_prefilled: bool,
+                 tools: list[dict[str, Any]] | None, structured: bool,
+                 buffer_all_content: bool = False) -> None:
+        self.tok = tok
+        self.tools = tools
+        self.structured = structured
+        self.buffer_all_content = buffer_all_content
+        self.acc_ids: list[int] = []
+        self._phase = "thinking" if thinking_prefilled else "init"
+        self._dec_cursor = 0
+        self._think_buf = ""
+        self._content_buf = ""
+        self._content_sent = 0
+        self._buffering_tools = False
+        self.emitted_any_prose = False
+        self.emitted_role = False
+
+    def _safe_new_text(self, final: bool) -> str:
+        full = self.tok.decode(self.acc_ids, skip_special_tokens=False)
+        if not final:
+            while full.endswith("\ufffd"):
+                full = full[:-1]
+            hold = _trailing_incomplete_special(full)
+            if hold:
+                full = full[:-hold]
+        if len(full) <= self._dec_cursor:
+            return ""
+        chunk = full[self._dec_cursor:]
+        self._dec_cursor = len(full)
+        return chunk
+
+    def _emit_content_safe(self, final: bool) -> str:
+        buf = self._content_buf
+        if self.buffer_all_content:
+            return ""
+        if self._buffering_tools:
+            return ""
+        if not self.tools or self.structured:
+            hold = 0 if final else max(
+                _trailing_partial_prefix(buf, ("<|",)),
+                _trailing_incomplete_special(buf),
+            )
+            limit = len(buf) - hold
+            if limit <= self._content_sent:
+                return ""
+            raw = buf[self._content_sent:limit]
+            self._content_sent = limit
+            out = _SPECIAL_TOK_RE.sub("", raw)
+            if out:
+                self.emitted_any_prose = True
+            return out
+
+        # Check if a tool batch starts in the unexamined buffer.
+        for tag in ("<tool_call>", "<function="):
+            idx = buf.find(tag)
+            if idx >= 0:
+                intro = buf[:idx]
+                quoted = (
+                    intro.count("```") % 2
+                    or intro.count("~~~") % 2
+                    or intro.count("`") % 2
+                    or (intro.endswith("``") and buf[idx:].endswith("``"))
+                )
+                json_wrapped = buf.lstrip().startswith(("{", "[", '"'))
+                if not quoted and not json_wrapped:
+                    if idx > self._content_sent:
+                        raw = buf[self._content_sent:idx]
+                        self._content_sent = idx
+                        out = _SPECIAL_TOK_RE.sub("", raw)
+                    else:
+                        out = ""
+                    self._buffering_tools = True
+                    if out:
+                        self.emitted_any_prose = True
+                    return out
+
+        if final:
+            if len(buf) <= self._content_sent:
+                return ""
+            raw = buf[self._content_sent:]
+            self._content_sent = len(buf)
+            out = _SPECIAL_TOK_RE.sub("", raw)
+            if out:
+                self.emitted_any_prose = True
+            return out
+
+        hold = max(
+            _trailing_partial_prefix(buf, ("<tool_call>", "<function=", "<|")),
+            _trailing_incomplete_special(buf),
         )
-        assert self.proc.stdout is not None and self.proc.stdin is not None
-        while True:
-            line = self.proc.stdout.readline()
-            if not line:
-                raise RuntimeError(f"qwen4_fast_iq exited prematurely with rc={self.proc.poll()}")
-            line_s = line.strip()
-            print(f"[qwen4_fast_iq] {line_s}", flush=True)
-            if line_s == "READY":
-                break
-        print("[qwen4_fast_server] Engine READY!", flush=True)
+        limit = len(buf) - hold
+        if limit <= self._content_sent:
+            return ""
+        raw = buf[self._content_sent:limit]
+        self._content_sent = limit
+        out = _SPECIAL_TOK_RE.sub("", raw)
+        if out:
+            self.emitted_any_prose = True
+        return out
 
-    def _stop_ids(self) -> set[int]:
-        return {x for x in (getattr(self.tok, "eos_token_id", None), 248044, 248046) if isinstance(x, int)}
+    def push(self, token_ids: list[int], final: bool = False) -> list[dict[str, Any]]:
+        if token_ids:
+            self.acc_ids.extend(token_ids)
+        delta_raw = self._safe_new_text(final)
+        deltas: list[dict[str, Any]] = []
+        r_out = ""
+        c_out = ""
 
-    def _think_end_id(self) -> int | None:
-        try:
-            tid = self.tok.convert_tokens_to_ids("</think>")
-        except Exception:
-            return 248069
-        if isinstance(tid, int):
-            return tid
-        if isinstance(tid, (list, tuple)) and len(tid) == 1 and isinstance(tid[0], int):
-            return tid[0]
-        return 248069
+        if self._phase == "init":
+            self._think_buf += delta_raw
+            stripped = self._think_buf.lstrip()
+            if stripped.startswith("<think>"):
+                self._think_buf = stripped[len("<think>"):]
+                self._phase = "thinking"
+            elif final or (stripped and not "<think>".startswith(stripped)):
+                self._content_buf = self._think_buf
+                self._think_buf = ""
+                self._phase = "content"
+        elif self._phase == "thinking":
+            self._think_buf += delta_raw
+        else:
+            self._content_buf += delta_raw
 
-    def _run_ids(self, prompt_ids: list[int], max_new: int) -> list[int]:
-        """One raw engine REQ: prompt ids in, generated ids out (stop ids kept)."""
-        req_line = f"REQ {max(1, int(max_new))} " + ",".join(str(x) for x in prompt_ids) + "\n"
-        with self.lock:
-            assert self.proc.stdin is not None and self.proc.stdout is not None
-            self.proc.stdin.write(req_line)
-            self.proc.stdin.flush()
-            while True:
-                line = self.proc.stdout.readline()
-                if not line:
-                    raise RuntimeError("qwen4_fast_iq process terminated")
-                if line.startswith("OUT "):
-                    raw = line[4:].strip()
-                    return [int(x) for x in raw.split(",") if x] if raw else []
+        if self._phase == "thinking":
+            end_idx = self._think_buf.find("</think>")
+            if end_idx >= 0:
+                r_part = _SPECIAL_TOK_RE.sub("", self._think_buf[:end_idx])
+                r_out += r_part
+                rest = self._think_buf[end_idx + len("</think>"):].lstrip()
+                self._think_buf = ""
+                self._phase = "content"
+                self._content_buf += rest
+            elif final:
+                r_out += _SPECIAL_TOK_RE.sub("", self._think_buf)
+                self._think_buf = ""
+            else:
+                hold = max(
+                    _trailing_partial_prefix(self._think_buf, ("</think>", "<|")),
+                    _trailing_incomplete_special(self._think_buf),
+                )
+                safe_len = len(self._think_buf) - hold
+                if safe_len > 0:
+                    r_out += _SPECIAL_TOK_RE.sub("", self._think_buf[:safe_len])
+                    self._think_buf = self._think_buf[safe_len:]
 
-    def generate(self, messages: list[dict[str, Any]], max_tokens: int = 8192,
-                 tools: list[dict[str, Any]] | None = None, effort: str = "high",
-                 budget: int | None = None) -> tuple[str, int, int]:
-        norm_messages = _normalize_messages(messages)
-        enable_thinking = (effort != "off")
-        kwargs: dict[str, Any] = {
-            "tokenize": False,
-            "add_generation_prompt": True,
-            "enable_thinking": enable_thinking,
-            "reasoning_effort": effort,
-            "preserve_thinking": False,
-        }
-        if tools:
-            kwargs["tools"] = tools
-        try:
-            prompt = self.tok.apply_chat_template(norm_messages, **kwargs)
-        except Exception as exc:
-            print(f"[qwen4_fast_server] apply_chat_template failed ({exc}), retrying minimal", flush=True)
-            for k in ("reasoning_effort", "preserve_thinking", "enable_thinking", "tools"):
-                kwargs.pop(k, None)
-            prompt = self.tok.apply_chat_template(norm_messages, **kwargs)
-        ids = self.tok.encode(prompt, add_special_tokens=False)
-        stop_set = self._stop_ids()
-        effective_budget = budget if (budget and 0 < budget < int(max_tokens)) else None
-        out_ids, closed_think = _generate_with_budget(
-            self._run_ids, ids, int(max_tokens), effective_budget, stop_set, self._think_end_id())
-        if closed_think:
-            print(f"[qwen4_fast_server] reasoning budget {effective_budget} reached; "
-                  "closed <think> and continued answering", flush=True)
-        while out_ids and out_ids[-1] in stop_set:
-            out_ids.pop()
-        text = self.tok.decode(out_ids, skip_special_tokens=False)
-        return text, len(ids), len(out_ids)
+        if self._phase == "content":
+            c_out += self._emit_content_safe(final)
+
+        if r_out or c_out:
+            d: dict[str, Any] = {}
+            if not self.emitted_role:
+                d["role"] = "assistant"
+                self.emitted_role = True
+            if r_out:
+                d["reasoning_content"] = r_out
+            if c_out:
+                d["content"] = c_out
+            deltas.append(d)
+        return deltas
+
+
+def _engine_supports_sampling(engine: Any) -> bool:
+    return isinstance(engine, Qwen4Engine) or getattr(engine, "supports_sampling", False) is True
+
+
+def _engine_supports_streaming(engine: Any) -> bool:
+    return isinstance(engine, Qwen4Engine) or getattr(engine, "supports_streaming", False) is True
+
+
+def _generate_reply(engine: Any, chat: ChatRequest):
+    """Every candidate passes the same checks. All guards share one retry."""
+    normalized = _normalize_messages(chat.messages)
+    messages = normalized
+    use_sampling = _engine_supports_sampling(engine)
+    native_cjk = bool(getattr(engine, "native_cjk_mask", False))
+    ban_cjk = bool(chat.guard_cjk and not _has_cjk(_messages_text(chat.messages)))
+
+    for attempt in range(2):
+        if use_sampling:
+            raw, p_toks, c_toks = engine.generate(
+                messages, max_tokens=chat.max_tokens, tools=chat.tools,
+                effort=chat.effort, budget=chat.budget,
+                sampling=chat.sampling, ban_cjk=ban_cjk and native_cjk)
+        else:
+            raw, p_toks, c_toks = engine.generate(
+                messages, max_tokens=chat.max_tokens, tools=chat.tools,
+                effort=chat.effort, budget=chat.budget)
+        content, reasoning, calls, unclosed = _parse_model_output(raw, chat.tools, chat.effort != "off")
+        if unclosed or c_toks >= chat.max_tokens:
+            # There may be an incomplete second function after an otherwise valid first one.
+            return content, reasoning, [], "length", p_toks, c_toks
+
+        notes = []
+        if calls is None:
+            notes.append("The previous tool batch was malformed and no calls were sent. "
+                         "Regenerate the entire batch using only the listed functions and arguments. "
+                         "Put one function per <tool_call> block, close each tag exactly once "
+                         "and end immediately after the last </tool_call>.")
+        elif calls and _is_duplicate_tool_call(calls, chat.messages):
+            notes.append("The previous tool batch already has results. Avoid repeating it with changes "
+                         "only to comments or temporary filenames. Use the results or try a different step.")
+        elif not calls and chat.require_tool:
+            notes.append("Call a function from the supplied list using the tool_call format.")
+        elif not calls and _action_only(content, chat.tools, chat.structured):
+            notes.append("You announced an action without a tool call. If authorized and needed, call "
+                         "the appropriate tool. Otherwise give the answer or explain the blocker.")
+        elif not calls and not chat.structured and _is_repeated_text(content, chat.messages):
+            notes.append("You repeated an earlier message. Advance the task or give your final answer.")
+
+        stalled = bool(notes)
+        if chat.guard_cjk and _cjk_leak(content, reasoning, chat.messages):
+            notes.append("Reply in the user's language without stray Chinese, Japanese or Korean characters.")
+        if not notes or attempt:
+            if stalled:
+                if chat.require_tool:
+                    raise ToolChoiceError("No usable required tool call after retry")
+                if calls is None:
+                    content = ("El modelo no pudo generar una llamada válida tras el reintento. "
+                               "No se ejecutó ninguna herramienta.")
+                else:
+                    content = "El modelo repitió una acción o un mensaje. No se ejecutó ningún comando nuevo."
+                reasoning, calls = "", []
+            return content, reasoning, calls, "tool_calls" if calls else "stop", p_toks, c_toks
+
+        # Never turn a generated instruction into part of a user's message or a tool result.
+        messages = [*normalized, {"role": "system", "content": " ".join(notes)}]
+        sys.stderr.write("[qwen4_fast_server] Retrying guarded completion once\n")
 
 
 def make_handler(engine: Qwen4Engine, model_ids: list[str],
                  configured_reasoning_budget: int = DEFAULT_REASONING_BUDGET):
+    # Only one model worker exists. Keep large histories out of the tokenizer
+    # and REQ encoder while another request is being processed.
+    worker = threading.Lock()
+
     class Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self, fmt: str, *args: Any) -> None:
             sys.stderr.write(f"[http] {self.address_string()} - {fmt % args}\n")
@@ -484,7 +886,9 @@ def make_handler(engine: Qwen4Engine, model_ids: list[str],
 
         def do_GET(self) -> None:
             if self.path in ("/health", "/v1/health"):
-                self._send_json(200, {"status": "ok", "engine": "qwen4_fast_iq"})
+                alive = engine.is_alive()
+                self._send_json(200 if alive else 503, {"status": "ok" if alive else "unavailable",
+                                                       "engine": "qwen4_fast_iq"})
                 return
             if self.path in ("/v1/models", "/models"):
                 now = int(time.time())
@@ -502,120 +906,241 @@ def make_handler(engine: Qwen4Engine, model_ids: list[str],
             if self.path not in ("/v1/chat/completions", "/chat/completions"):
                 self._send_json(404, {"error": "not found"})
                 return
-            length = int(self.headers.get("Content-Length", "0"))
-            raw = self.rfile.read(length)
-            req = json.loads(raw.decode("utf-8"))
-            messages = req.get("messages", [])
-            effort = _resolve_reasoning_effort(req)
-            default_max = 8192 if effort != "off" else 4096
-            max_tokens = int(req.get("max_tokens") or req.get("max_completion_tokens") or default_max)
-            if effort != "off" and max_tokens < 2048:
-                max_tokens = 4096
             try:
-                budget = _resolve_reasoning_budget(req, effort, configured_reasoning_budget)
-            except ValueError as exc:
-                self._send_json(400, {"error": {"message": str(exc), "type": "invalid_request_error"}})
+                length = int(self.headers.get("Content-Length", "0"))
+                if length <= 0:
+                    raise InvalidRequest("Expected a non-empty JSON body")
+                if length > MAX_BODY_BYTES:
+                    self._send_json(413, {"error": {"message": "Request body exceeds 32 MiB",
+                                                    "type": "invalid_request_error"}})
+                    return
+                raw = self.rfile.read(length)
+                if len(raw) != length:
+                    raise InvalidRequest("Incomplete request body")
+                req = json.loads(raw.decode("utf-8"))
+                chat = _parse_request(req, model_ids, configured_reasoning_budget)
+            except (ValueError, RecursionError) as exc:
+                msg = str(exc) if isinstance(exc, InvalidRequest) else "Invalid JSON or Content-Length"
+                self._send_json(400, {"error": {"message": msg, "type": "invalid_request_error"}})
                 return
-            stream = bool(req.get("stream", False))
-            model_name = req.get("model") or model_ids[0]
-            tools = req.get("tools")
 
-            sys.stderr.write(
-                f"[qwen4_fast_server] REQ model={model_name} effort={effort} max_tokens={max_tokens} "
-                f"budget={budget} msgs={len(messages)} tools={len(tools) if tools else 0}\n"
-            )
-            if req.get("presence_penalty") is not None:
-                # qwen4_fast_iq is greedy argmax: no penalty is ever applied here, so the
-                # effective presence_penalty is 0.0 (not the model card's 1.5 non-thinking
-                # default that makes Qwen4 leak CJK characters in Spanish on Strata).
+            if req.get("presence_penalty") is not None and not _engine_supports_sampling(engine):
                 sys.stderr.write("[qwen4_fast_server] presence_penalty ignored (greedy engine; effective 0.0)\n")
-
-            thinking_prefilled = (effort != "off")
-            raw_text, p_toks, c_toks = engine.generate(
-                messages, max_tokens=max_tokens, tools=tools, effort=effort, budget=budget
-            )
-            content, reasoning, tool_calls, unclosed = _parse_model_output(
-                raw_text, tools=tools, thinking_prefilled=thinking_prefilled
-            )
-
-            # Smart Loop Guard: only fires on exact duplicate tool_calls within the active user turn,
-            # and retries ONCE with explicit steering + thinking ON instead of leaving a broken sentence ending in ':'.
-            if tool_calls and _is_duplicate_tool_call(tool_calls, messages):
-                dup_names = ", ".join(name for name, _ in _tc_signature(tool_calls))
-                sys.stderr.write(
-                    f"[qwen4_fast_server] Duplicate tool_call ({dup_names}) detected; steering retry with effort=high\n"
-                )
-                retry_msgs = copy.deepcopy(messages)
-                steer_note = (
-                    f"\n\n[System note: You already called `{dup_names}` with those exact same arguments in this turn "
-                    "and its output is already above. Do NOT repeat the identical tool call. Either call a DIFFERENT "
-                    "command/tool to advance the task, or give your complete final answer directly to the user.]"
-                )
-                if retry_msgs and isinstance(retry_msgs[-1].get("content"), str):
-                    retry_msgs[-1]["content"] = retry_msgs[-1]["content"] + steer_note
-                else:
-                    retry_msgs.append({"role": "user", "content": steer_note.strip()})
-
-                retry_effort = "high" if effort == "off" else effort
-                retry_budget = _resolve_reasoning_budget(req, retry_effort, configured_reasoning_budget)
-                r_raw, r_ptoks, r_ctoks = engine.generate(
-                    retry_msgs, max_tokens=max_tokens, tools=tools, effort=retry_effort, budget=retry_budget
-                )
-                p_toks, c_toks = r_ptoks, r_ctoks
-                r_content, r_reasoning, r_tcs, r_unclosed = _parse_model_output(
-                    r_raw, tools=tools, thinking_prefilled=True
-                )
-                if r_tcs and _is_duplicate_tool_call(r_tcs, messages):
-                    sys.stderr.write("[qwen4_fast_server] Retry still repeated tool_call; forcing clean stop without tools\n")
-                    r2_raw, p_toks, c_toks = engine.generate(
-                        retry_msgs, max_tokens=max_tokens, tools=None, effort=retry_effort, budget=retry_budget
-                    )
-                    content, reasoning, _, unclosed = _parse_model_output(
-                        r2_raw, tools=None, thinking_prefilled=True
-                    )
-                    tool_calls = []
-                else:
-                    content, reasoning, tool_calls, unclosed = r_content, r_reasoning, r_tcs, r_unclosed
-
-            # CJK leak guard: stray Chinese/Japanese/Korean characters in a reply whose
-            # conversation contains none (the known Qwen4 Spanish leak). This engine is
-            # greedy with no logit_bias plumbing, so the ban Strata wrappers apply at the
-            # sampler cannot be done here; instead retry ONCE with an explicit steering
-            # note (the changed prompt changes the greedy path). A request that carries
-            # its own logit_bias, or sets allow_cjk, opts out. Conversations already
-            # containing CJK never trigger this (see _cjk_leak).
-            if (_cjk_leak(content, reasoning, messages) and req.get("logit_bias") is None
-                    and not req.get("allow_cjk")):
-                sys.stderr.write("[qwen4_fast_server] CJK characters in reply; steering retry once\n")
-                cjk_msgs = copy.deepcopy(messages)
-                cjk_note = (
-                    "\n\n[System note: the previous reply contained stray Chinese, Japanese or Korean "
-                    "characters. Reply again entirely in the user's language, using only Latin-script "
-                    "characters (accents, ñ, ¿¡ and € are fine), with no CJK characters at all.]"
-                )
-                if cjk_msgs and isinstance(cjk_msgs[-1].get("content"), str):
-                    cjk_msgs[-1]["content"] = cjk_msgs[-1]["content"] + cjk_note
-                else:
-                    cjk_msgs.append({"role": "user", "content": cjk_note.strip()})
-                c_raw, c_ptoks, c_ctoks = engine.generate(
-                    cjk_msgs, max_tokens=max_tokens, tools=tools, effort=effort, budget=budget
-                )
-                p_toks, c_toks = c_ptoks, c_ctoks
-                content, reasoning, tool_calls, unclosed = _parse_model_output(
-                    c_raw, tools=tools, thinking_prefilled=thinking_prefilled
-                )
-                if _has_cjk(content) or _has_cjk(reasoning):
-                    sys.stderr.write("[qwen4_fast_server] CJK still present after retry; returning it as-is\n")
-
-            if tool_calls:
-                finish_reason = "tool_calls"
-            elif unclosed or c_toks >= max_tokens:
-                finish_reason = "length"
-            else:
-                finish_reason = "stop"
 
             cid = f"chatcmpl-{uuid.uuid4().hex[:12]}"
             created = int(time.time())
+            model_name, stream = chat.model, chat.stream
+
+            if stream and _engine_supports_streaming(engine) and not chat.require_tool:
+                native_cjk = bool(getattr(engine, "native_cjk_mask", False))
+                ban_cjk = bool(chat.guard_cjk and not _has_cjk(_messages_text(chat.messages)))
+                normalized = _normalize_messages(chat.messages)
+                headers_sent = False
+                write_failed = False
+                try:
+                    with worker:
+                        if hasattr(engine, "prepare_prompt"):
+                            engine.prepare_prompt(
+                                normalized, max_tokens=chat.max_tokens,
+                                tools=chat.tools, effort=chat.effort, sampling=chat.sampling)
+
+                        self.send_response(200)
+                        self.send_header("Content-Type", "text/event-stream")
+                        self.send_header("Cache-Control", "no-cache")
+                        self.send_header("X-Accel-Buffering", "no")
+                        self.end_headers()
+                        headers_sent = True
+
+                        cancel_event = threading.Event()
+                        active_req_id: list[int | None] = [None]
+
+                        def write_sse(raw_bytes: bytes) -> bool:
+                            nonlocal write_failed
+                            if write_failed:
+                                return False
+                            try:
+                                self.wfile.write(raw_bytes)
+                                self.wfile.flush()
+                                return True
+                            except (BrokenPipeError, ConnectionResetError, OSError):
+                                write_failed = True
+                                cancel_event.set()
+                                if active_req_id[0] is not None:
+                                    engine.cancel(active_req_id[0])
+                                return False
+
+                        def emit_chunk(delta: dict[str, Any], finish: str | None = None,
+                                       usage: dict[str, int] | None = None) -> bool:
+                            frame: dict[str, Any] = {
+                                "id": cid, "object": "chat.completion.chunk",
+                                "created": created, "model": model_name,
+                                "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
+                            }
+                            if usage is not None:
+                                frame["usage"] = usage
+                            return write_sse(f"data: {json.dumps(frame)}\n\n".encode("utf-8"))
+
+                        def run_attempt(msgs: list[dict[str, Any]], buffer_all: bool):
+                            emitter = IncrementalStreamEmitter(
+                                engine.tok, chat.effort != "off", chat.tools,
+                                chat.structured, buffer_all_content=buffer_all)
+
+                            def on_prog(done: int, total: int) -> None:
+                                if not cancel_event.is_set():
+                                    write_sse(f": prefill {done}/{total}\n\n".encode("utf-8"))
+
+                            def on_ids(chunk: list[int]) -> None:
+                                for d in emitter.push(chunk, final=False):
+                                    if not emit_chunk(d):
+                                        break
+
+                            def on_rid(rid: int) -> None:
+                                active_req_id[0] = rid
+
+                            raw_out, p_toks, c_toks, eng_finish = engine.generate_stream(
+                                msgs, max_tokens=chat.max_tokens, tools=chat.tools,
+                                effort=chat.effort, budget=chat.budget,
+                                sampling=chat.sampling, ban_cjk=ban_cjk and native_cjk,
+                                cancel_event=cancel_event,
+                                on_chunk_ids=None if buffer_all else on_ids,
+                                on_progress=on_prog, on_req_id=on_rid)
+                            if not buffer_all:
+                                for d in emitter.push([], final=True):
+                                    emit_chunk(d)
+                            return raw_out, p_toks, c_toks, eng_finish, emitter
+
+                        raw_out, p_toks, c_toks, eng_finish, emitter = run_attempt(normalized, buffer_all=False)
+                        if cancel_event.is_set() or eng_finish == "cancelled" or write_failed:
+                            return
+
+                        content, reasoning, calls, unclosed = _parse_model_output(
+                            raw_out, chat.tools, chat.effort != "off")
+                        final_calls = calls
+                        final_reason = "length" if (unclosed or c_toks >= chat.max_tokens) else None
+
+                        if final_reason is None:
+                            notes = []
+                            if calls is None:
+                                notes.append("The previous tool batch was malformed and no calls were sent. "
+                                             "Regenerate the entire batch using only the listed functions and arguments. "
+                                             "Put one function per <tool_call> block, close each tag exactly once "
+                                             "and end immediately after the last </tool_call>.")
+                            elif calls and _is_duplicate_tool_call(calls, chat.messages):
+                                notes.append("The previous tool batch already has results. Avoid repeating it with changes "
+                                             "only to comments or temporary filenames. Use the results or try a different step.")
+                            elif not calls and _action_only(content, chat.tools, chat.structured):
+                                notes.append("You announced an action without a tool call. If authorized and needed, call "
+                                             "the appropriate tool. Otherwise give the answer or explain the blocker.")
+                            elif not calls and not chat.structured and _is_repeated_text(content, chat.messages):
+                                notes.append("You repeated an earlier message. Advance the task or give your final answer.")
+                            if chat.guard_cjk and _cjk_leak(content, reasoning, chat.messages):
+                                notes.append("Reply in the user's language without stray Chinese, Japanese or Korean characters.")
+
+                            if notes:
+                                sys.stderr.write("[qwen4_fast_server] Retrying guarded streaming completion once\n")
+                                retry_msgs = [*normalized, {"role": "system", "content": " ".join(notes)}]
+                                raw2, p2, c2, eng_fin2, _ = run_attempt(retry_msgs, buffer_all=True)
+                                if cancel_event.is_set() or eng_fin2 == "cancelled" or write_failed:
+                                    return
+                                p_toks, c_toks = p2, c2
+                                c_txt2, _, calls2, unc2 = _parse_model_output(raw2, chat.tools, chat.effort != "off")
+                                if unc2 or c2 >= chat.max_tokens:
+                                    final_calls = []
+                                    final_reason = "length"
+                                else:
+                                    stalled2 = (
+                                        calls2 is None
+                                        or (bool(calls2) and _is_duplicate_tool_call(calls2, chat.messages))
+                                        or (not calls2 and _action_only(c_txt2, chat.tools, chat.structured))
+                                        or (not calls2 and not chat.structured and _is_repeated_text(c_txt2, chat.messages))
+                                    )
+                                    if stalled2:
+                                        msg_fb = (
+                                            "El modelo no pudo generar una llamada válida tras el reintento. "
+                                            "No se ejecutó ninguna herramienta."
+                                            if calls2 is None else
+                                            "El modelo repitió una acción o un mensaje. No se ejecutó ningún comando nuevo."
+                                        )
+                                        delta_fb: dict[str, Any] = {"content": ("\n\n" + msg_fb) if emitter.emitted_any_prose else msg_fb}
+                                        if not emitter.emitted_role:
+                                            delta_fb["role"] = "assistant"
+                                            emitter.emitted_role = True
+                                        emit_chunk(delta_fb)
+                                        final_calls = []
+                                        final_reason = "stop"
+                                    elif calls2:
+                                        final_calls = calls2
+                                        final_reason = "tool_calls"
+                                    else:
+                                        if c_txt2 or not emitter.emitted_role:
+                                            delta_c2: dict[str, Any] = {"content": c_txt2}
+                                            if not emitter.emitted_role:
+                                                delta_c2["role"] = "assistant"
+                                                emitter.emitted_role = True
+                                            emit_chunk(delta_c2)
+                                        final_calls = []
+                                        final_reason = "stop"
+                            else:
+                                final_reason = "tool_calls" if calls else "stop"
+
+                        if final_calls:
+                            stream_tcs = [
+                                {
+                                    "index": idx,
+                                    "id": tc["id"],
+                                    "type": "function",
+                                    "function": tc["function"],
+                                }
+                                for idx, tc in enumerate(final_calls)
+                            ]
+                            tc_delta: dict[str, Any] = {"tool_calls": stream_tcs}
+                            if not emitter.emitted_role:
+                                tc_delta["role"] = "assistant"
+                                emitter.emitted_role = True
+                            emit_chunk(tc_delta)
+                        elif not emitter.emitted_role:
+                            emit_chunk({"role": "assistant", "content": ""})
+                            emitter.emitted_role = True
+
+                        emit_chunk(
+                            {},
+                            finish=final_reason or "stop",
+                            usage={
+                                "prompt_tokens": p_toks,
+                                "completion_tokens": c_toks,
+                                "total_tokens": p_toks + c_toks,
+                            },
+                        )
+                        write_sse(b"data: [DONE]\n\n")
+                        return
+                except InvalidRequest as exc:
+                    if not headers_sent and not write_failed:
+                        code = "context_length_exceeded" if isinstance(exc, ContextLimit) else "invalid_request"
+                        self._send_json(400, {"error": {"message": str(exc), "type": "invalid_request_error", "code": code}})
+                    return
+                except (OSError, RuntimeError, ValueError, RecursionError) as exc:
+                    sys.stderr.write(f"[qwen4_fast_server] Streaming generation failed: {exc}\n")
+                    if not headers_sent and not write_failed:
+                        try:
+                            self._send_json(503, {"error": {"message": "Generation failed", "type": "server_error"}})
+                        except OSError:
+                            pass
+                    return
+
+            try:
+                with worker:
+                    content, reasoning, tool_calls, finish_reason, p_toks, c_toks = _generate_reply(engine, chat)
+            except InvalidRequest as exc:
+                code = "context_length_exceeded" if isinstance(exc, ContextLimit) else "invalid_request"
+                self._send_json(400, {"error": {"message": str(exc), "type": "invalid_request_error", "code": code}})
+                return
+            except ToolChoiceError as exc:
+                self._send_json(422, {"error": {"message": str(exc), "type": "tool_choice_error"}})
+                return
+            except (OSError, RuntimeError, ValueError, RecursionError) as exc:
+                sys.stderr.write(f"[qwen4_fast_server] Generation failed: {exc}\n")
+                self._send_json(503, {"error": {"message": "Generation failed", "type": "server_error"}})
+                return
 
             if not stream:
                 msg_obj: dict[str, Any] = {
@@ -699,21 +1224,39 @@ def main() -> None:
     _models = os.environ.get("QWEN4_MODELS_DIR", "models/qwen4_iq")
     ap.add_argument("--model", default=os.environ.get("QWEN4_MODEL", f"{_models}/qwen4_iq.q4iq"))
     ap.add_argument("--ple", default=os.environ.get("QWEN4_PLE", f"{_models}/ngram/Qwen4-35B-A3B-ngram-IQ4_NL.gguf"))
+    ap.add_argument("--ple-io", choices=("uva", "mmap"), default="uva",
+                    help="PLE table host placement: uva (pinned 11.5 GiB) or mmap (OS page cache)")
     ap.add_argument("--dflash", default=os.environ.get("QWEN4_DFLASH", f"{_models}/dflash2_q4.q4iq"))
+    ap.add_argument("--df-vocab", type=int, default=0,
+                    help="limit DFlash2 LM-head scan rows (0 = full vocab)")
     ap.add_argument("--tokenizer", default=os.environ.get("QWEN4_TOKENIZER", f"{_models}/q4tok/tokenizer-compat"))
     ap.add_argument("--max-seq", type=int, default=131072)
-    ap.add_argument("--kv", default="int8")
+    ap.add_argument("--kv", choices=("bf16", "int8", "int4"), default="int8")
+    ap.add_argument("--no-prefix-cache", action="store_true",
+                    help="disable reuse of the previous request's exact token prefix")
+    ap.add_argument("--prefix-cache-min-tokens", type=int, default=4096,
+                    help="shield cached sessions >= N tokens from eviction by shorter probes (0 disables)")
     ap.add_argument("--reasoning-budget-tokens", type=int, default=DEFAULT_REASONING_BUDGET,
                     help="default <think> budget per request (0: no budget); a request's own "
                          "reasoning_budget_tokens/thinking_token_budget/thinking_budget wins")
     args = ap.parse_args()
 
-    eng = Qwen4Engine(args.bin, args.model, args.ple, args.dflash, args.tokenizer, max_seq=args.max_seq, kv=args.kv)
+    if args.max_seq <= 0 or args.reasoning_budget_tokens < 0 or args.prefix_cache_min_tokens < 0 or args.df_vocab < 0:
+        ap.error("--max-seq must be positive and budgets/limits non-negative")
     model_ids = ["qwen4-35b-a3b-obliterated", "qwen4-35b-a3b"]
-    srv = http.server.ThreadingHTTPServer(
-        (args.host, args.port), make_handler(eng, model_ids, args.reasoning_budget_tokens))
-    print(f"[qwen4_fast_server] Listening on http://{args.host}:{args.port}", flush=True)
-    srv.serve_forever()
+    # Listen before loading the model. With SO_REUSEADDR, bind alone can
+    # succeed for two concurrent launches. Dispatch starts at serve_forever.
+    with http.server.ThreadingHTTPServer((args.host, args.port), None) as srv:
+        eng = Qwen4Engine(args.bin, args.model, args.ple, args.dflash, args.tokenizer,
+                          max_seq=args.max_seq, kv=args.kv, prefix_cache=not args.no_prefix_cache,
+                          prefix_cache_min_tokens=args.prefix_cache_min_tokens,
+                          ple_io=args.ple_io, df_vocab=args.df_vocab)
+        try:
+            srv.RequestHandlerClass = make_handler(eng, model_ids, args.reasoning_budget_tokens)
+            print(f"[qwen4_fast_server] Listening on http://{args.host}:{srv.server_port}", flush=True)
+            srv.serve_forever()
+        finally:
+            eng.close()
 
 
 if __name__ == "__main__":

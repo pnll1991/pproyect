@@ -219,6 +219,21 @@ class Parser(unittest.TestCase):
 
 
 class Serving(unittest.TestCase):
+    def test_prompt_counts_include_the_answer_opening(self):
+        for extra in ({"reasoning_effort": "none"}, {"reasoning_effort": "low"},
+                      {"tools": TOOLS, "tool_choice": {"type": "function", "function": {"name": "get_weather"}}}):
+            with self.subTest(extra=extra):
+                svc, eng, _ = service("x")
+                req = {"messages": ASK, **extra}
+                reported = svc.tokenize(req)
+                self.assertEqual(svc.count_tokens(req)["tokens"], reported["count"])
+                eng.max_context = reported["count"] + 256
+                ids, _, room = svc.prepare(*openai_to_messages(req))
+                self.assertEqual(ids, reported["tokens"])
+                self.assertEqual(room, 256)
+                with self.assertRaises(server.ContextOverflow):
+                    svc.prepare(*openai_to_messages(req), max_new=257)
+
     def test_stop(self):
         svc, _, tok = service("x")
         self.assertIn(tok.special_tokens[EOS], svc.stop_ids)

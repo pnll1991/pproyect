@@ -2772,6 +2772,81 @@ void test_conv_slots() {
     cudaFree(dw), cudaFree(dsids);
 }
 
+// Three query heads per KV head force a new launch every eight tokens.
+// With Q=K=0 and V=1 the causal answer is n / (n + exp(sink[t,h])).
+// Vary the sink by row so accidentally reusing the first slice cannot pass.
+void test_attn_block_slices() {
+    constexpr int T = 32, H = 6, KV = 2, D = 128, splits = 2;
+    std::vector<int> pos(T);
+    std::vector<float> sink(T * H);
+    std::vector<double> want(T * H * D);
+    for (int t = 0; t < T; ++t) {
+        pos[t] = t;
+        for (int h = 0; h < H; ++h) {
+            const int i = t * H + h;
+            sink[i] = 0.15f * t + 0.05f * h;
+            std::fill_n(want.begin() + i * D, D, (t + 1) / (t + 1 + std::exp((double) sink[i])));
+        }
+    }
+    auto* q = dev_n<uint16_t>(T * H * D);
+    auto* dp = dev(pos);
+    auto* ds = dev(sink);
+    auto* out = dev_n<float>(want.size());
+    auto* scratch = dev_n<float>(k::attn_block_scratch(H, T, splits));
+    auto* keys = dev_n<uint16_t>(T * KV * D);
+    auto* values = dev(std::vector<uint16_t>(T * KV * D, f2h_host(1.f)));
+    auto* keys8 = dev_n<uint8_t>(T * KV * D);
+    auto* values8 = dev(std::vector<uint8_t>(T * KV * D, 0x38));  // E4M3 1.0
+    for (int n : {9, 17, T}) {
+        const size_t count = (size_t) n * H * D;
+        const std::vector<double> ref(want.begin(), want.begin() + count);
+        k::attn_block_f16(q, nullptr, 0, ds, keys, values, 0, H, KV, dp, n, splits, 1.f,
+                          nullptr, 0, 0, 1 << 30, scratch, out, nullptr, 0, nullptr, nullptr);
+        expect("attn_block_f16 split sink", host(out, count), ref, 1e-5);
+        CU(cudaMemset(out, 0, count * sizeof(float)));
+        k::attn_block_fp8(q, nullptr, 0, ds, keys8, values8, 0, H, KV, dp, n, splits, 1.f, 1.f,
+                          nullptr, 0, 0, 1 << 30, scratch, out, nullptr, 0, nullptr, nullptr);
+        expect("attn_block_fp8 split sink", host(out, count), ref, 1e-5);
+    }
+    cudaFree(q), cudaFree(dp), cudaFree(ds), cudaFree(out), cudaFree(scratch);
+    cudaFree(keys), cudaFree(values), cudaFree(keys8), cudaFree(values8);
+}
+
+// Only the first query still sees key 15 at distance 15. Its bias doubles
+// that key's weight. All other logits, including the sink, are zero.
+void test_attn_block_bias_boundary() {
+    constexpr int T = 32, H = 3, D = 128, splits = 2, E = 16, R = 4, start = 30;
+    constexpr size_t kv = (start + T) * D;
+    std::vector<int> pos(T);
+    std::vector<float> r(T * H * R), proj(E * R);
+    std::vector<double> want(T * H * D);
+    proj[15 * R] = std::log(2.f);
+    for (int h = 0; h < H; ++h) r[h * R] = 1.f;
+    for (int t = 0; t < T; ++t) {
+        pos[t] = start + t;
+        const double weight = t == 0 ? 2.0 : 1.0;
+        std::fill_n(want.begin() + t * H * D, H * D, weight / (pos[t] + 1 + weight));
+    }
+    std::vector<uint16_t> v(kv);
+    std::vector<uint8_t> v8(kv);
+    std::fill_n(v.begin() + 15 * D, D, f2h_host(1.f));
+    std::fill_n(v8.begin() + 15 * D, D, 0x38);
+    auto *q = dev_n<uint16_t>(want.size()), *keys = dev_n<uint16_t>(kv), *values = dev(v);
+    auto *keys8 = dev_n<uint8_t>(kv), *values8 = dev(v8);
+    auto *dr = dev(r), *dp = dev(proj), *sink = dev_n<float>(T * H), *out = dev_n<float>(want.size());
+    auto* positions = dev(pos);
+    auto* scratch = dev_n<float>(k::attn_block_scratch(H, T, splits));
+    k::attn_block_f16(q, dr, H * R, sink, keys, values, 0, H, 1, positions, T, splits, 1.f,
+                      dp, R, E, 1 << 30, scratch, out, nullptr, 0, nullptr, nullptr);
+    expect("attn_block_f16 bias boundary", host(out, want.size()), want, 1e-5);
+    CU(cudaMemset(out, 0, want.size() * sizeof(float)));
+    k::attn_block_fp8(q, dr, H * R, sink, keys8, values8, 0, H, 1, positions, T, splits, 1.f, 1.f,
+                      dp, R, E, 1 << 30, scratch, out, nullptr, 0, nullptr, nullptr);
+    expect("attn_block_fp8 bias boundary", host(out, want.size()), want, 1e-5);
+    cudaFree(q), cudaFree(keys), cudaFree(values), cudaFree(keys8), cudaFree(values8);
+    cudaFree(dr), cudaFree(dp), cudaFree(sink), cudaFree(out), cudaFree(positions), cudaFree(scratch);
+}
+
 void test_attn_slots() {
     const int n_slots = 4, B = 4, H = 24, KV = 8, D = 128, d_rel = 16, extent = 1024, sink_k = 64;
     const int HD = H * D, KD = KV * D, HR = H * d_rel;
@@ -3155,12 +3230,12 @@ void test_round3_kernels() {
             cudaFree(dG), cudaFree(dD_exp), cudaFree(dsc), cudaFree(dy_ref), cudaFree(dy_bf);
     }
 
-    // 3. unpack_q8_planar + q8_tile_f32 (2-limb TC with MvAlt on small N, bit-exact mv_q8p_block on large N)
+    // 3. The verifier must use decode arithmetic for every width, including partial tiles.
     {
-        const int K = 512, T = 8;
-        // 3a. Small N (N=256 <= 16384): 2-limb Tensor-Core q8_mma_tile_f32 + fused MvAlt parity vs mv_q8p
+        const int K = 512, T = 32;
+        // 3a. Fused MvAlt with a padded output stride.
         {
-            const int N = 256;
+            const int N = 256, ld = N + 7;
             const auto raw = rand_blocks(k::kQ8_0, (size_t) N * K);
             const size_t nblk = (size_t) N * K / 32;
             std::vector<int8_t> hq_ref((size_t) N * K);
@@ -3181,22 +3256,24 @@ void test_round3_kernels() {
             const auto x1 = fvec((size_t) T * K, 1.2f);
             const auto x2 = fvec((size_t) T * K, 1.2f);
             float *dx0 = dev(x0), *dx1 = dev(x1), *dx2 = dev(x2);
-            float *dy_tile = dev_n<float>((size_t) T * N), *dy_mv = dev_n<float>((size_t) T * N);
+            float *dy_tile = dev_n<float>((size_t) T * ld), *dy_mv = dev_n<float>((size_t) T * ld);
             for (int t = 0; t < T; ++t)
-                k::mv_q8p_conv(dq, dd, N, K, dx0 + (size_t) t * K, dy_mv + (size_t) t * N, {}, {}, 0,
+                k::mv_q8p_conv(dq, dd, N, K, dx0 + (size_t) t * K, dy_mv + (size_t) t * ld, {}, {}, 0,
                                k::MvAlt{dx1 + (size_t) t * K, 64, 64}, k::MvAlt{dx2 + (size_t) t * K, 128, 64});
-            const auto mv_h = host(dy_mv, (size_t) T * N);
+            const auto mv_h = host(dy_mv, (size_t) T * ld);
             for (int tw = 1; tw <= T; ++tw) {
-                k::q8_tile_f32(dq, dd, N, K, dx0, tw, dy_tile, N, 0, k::MvAlt{dx1, 64, 64}, k::MvAlt{dx2, 128, 64});
-                std::vector<double> want(mv_h.begin(), mv_h.begin() + (size_t) tw * N);
+                CU(cudaMemset(dy_tile, 0, T * ld * sizeof(float)));
+                k::q8_tile_f32(dq, dd, N, K, dx0, tw, dy_tile, ld, 0, k::MvAlt{dx1, 64, 64}, k::MvAlt{dx2, 128, 64});
+                std::vector<float> want(mv_h.begin(), mv_h.begin() + (size_t) tw * ld);
+                want.resize(T * ld);
                 char nm[96];
                 std::snprintf(nm, sizeof nm, "q8_tile_f32 small-N MvAlt T=%d bit-exact FP32", tw);
-                expect(nm, host(dy_tile, (size_t) tw * N), want, 1e-7, 0.0);
+                expect_true(nm, host(dy_tile, want.size()) == want);
             }
             cudaFree(draw), cudaFree(dq), cudaFree(dd), cudaFree(dx0), cudaFree(dx1), cudaFree(dx2),
                 cudaFree(dy_tile), cudaFree(dy_mv);
         }
-        // 3b. Large N (N=16400 > 3072, LM head path): all T=1..8 (ROWS=4 for T<=4, ROWS=2 for T>=5) bit-exact 0.0 vs mv_q8p
+        // 3b. LM head, including tails dispatched to the four-row kernel.
         {
             const int N = 16400;
             const auto raw = rand_blocks(k::kQ8_0, (size_t) N * K);
@@ -3210,11 +3287,12 @@ void test_round3_kernels() {
             for (int t = 0; t < T; ++t) k::mv_q8p(dq, dd, N, K, dx + (size_t) t * K, dy_mv + (size_t) t * N, 0);
             const auto mv_h = host(dy_mv, (size_t) T * N);
             for (int tw = 1; tw <= T; ++tw) {
+                CU(cudaMemset(dy_tile, 0, tw * N * sizeof(float)));
                 k::q8_tile_f32(dq, dd, N, K, dx, tw, dy_tile, N, 0);
-                std::vector<double> want(mv_h.begin(), mv_h.begin() + (size_t) tw * N);
+                const auto got = host(dy_tile, (size_t) tw * N);
                 char nm[96];
                 std::snprintf(nm, sizeof nm, "q8_tile_f32 large-N T=%d zero-SMEM bit-exact FP32", tw);
-                expect(nm, host(dy_tile, (size_t) tw * N), want, 1e-7, 0.0);
+                expect_true(nm, std::equal(got.begin(), got.end(), mv_h.begin()));
             }
             cudaFree(draw), cudaFree(dq), cudaFree(dd), cudaFree(dx), cudaFree(dy_tile), cudaFree(dy_mv);
         }
@@ -3554,6 +3632,8 @@ int main() {
     test_experts_mma();
     test_q8_verify_tile();
     test_conv_slots();
+    test_attn_block_slices();
+    test_attn_block_bias_boundary();
     test_attn_slots();
     test_experts_pf_nvfp4();
     test_round3_kernels();

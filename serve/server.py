@@ -3735,26 +3735,12 @@ class Service:
                 "ram": {"used_gib": scaled(hw.get("ram_used"), 2 ** 30, 1),
                         "total_gib": scaled(hw.get("ram_total"), 2 ** 30, 1)} if hw.get("ram_total") else None}}
 
-    def prepare(self, messages, tools, kwargs, max_new=None, cancel=None, guard=None):
-        """-> (ids, thinking, max_new). An unset or non-positive max_new (some clients send -1) means "unlimited":
-        the rest of the context.  A tool_choice that requires a call ("_force_tool": "" any, else the tool's name)
-        starts the answer with the call's opening, thinking off; that text goes back in kwargs["_prefill"] for run().
-        With the loop guard (`guard`, else the server's) a tool call the model keeps making with the same result gets
-        a note after that result (_tool_repeat); one it made again after TOOL_NUDGES such notes is blocked in this
-        answer (kwargs["_blocked"] for run(), _block_suffixes); and in a conversation that repeats itself an answer
-        may not end the turn short (kwargs["_blocked"]["_keep"], _keep_suffix)."""
-        on = self.loop_guard if guard is None else guard
-        blocked = loop_guard.tool_blocked(messages) if on else {}
-        looping = bool(blocked) or bool(on and loop_guard.echoes(messages))
-        asked = messages                            # (the request's own, before the prompt leaves anything out)
-        if on:
-            noted = self._tool_repeat(messages)
-            if blocked and len(noted) == len(messages) and messages and messages[-1].get("role") == "user" \
-                    and loop_guard.go_on(messages[-1]):     # "continue": which calls stay blocked, said at once
-                noted = messages + [{"role": "user", "content": loop_guard.blocked_note(blocked)}]
-            messages = self._collapse(messages) + noted[len(messages):]
-        given, force = kwargs, kwargs.get("_force_tool")
-        kwargs = {k: v for k, v in kwargs.items() if k != "_force_tool"}
+    def _prompt_options(self, tools, given):
+        """Share template settings and the assistant opening between counting and generation.
+        Record the parser's opening on the request. Hy4 uses a different spelling in the prompt.
+        """
+        force = given.get("_force_tool")
+        kwargs = {k: v for k, v in given.items() if k != "_force_tool"}
         if force is not None and tools:
             kwargs["enable_thinking"] = False
         own_level = kwargs.get("reasoning_effort")  # (the request's own level, before the run config's below)
@@ -3793,6 +3779,28 @@ class Service:
             # Hy4-flash: GLM's form under its own suffixed tags, inside its <tool_calls:..> wrapper.  The prompt gets
             # the opening as its template writes it; the parser reads it in GLM's spelling, as it reads the answer
             given["_prefill"], prefill = CALL_START + (force or ""), self.template.hy4_call_open(force)
+        return kwargs, prefill
+
+    def prepare(self, messages, tools, kwargs, max_new=None, cancel=None, guard=None):
+        """-> (ids, thinking, max_new). An unset or non-positive max_new (some clients send -1) means "unlimited":
+        the rest of the context.  A tool_choice that requires a call ("_force_tool": "" any, else the tool's name)
+        starts the answer with the call's opening, thinking off; that text goes back in kwargs["_prefill"] for run().
+        With the loop guard (`guard`, else the server's) a tool call the model keeps making with the same result gets
+        a note after that result (_tool_repeat); one it made again after TOOL_NUDGES such notes is blocked in this
+        answer (kwargs["_blocked"] for run(), _block_suffixes); and in a conversation that repeats itself an answer
+        may not end the turn short (kwargs["_blocked"]["_keep"], _keep_suffix)."""
+        on = self.loop_guard if guard is None else guard
+        blocked = loop_guard.tool_blocked(messages) if on else {}
+        looping = bool(blocked) or bool(on and loop_guard.echoes(messages))
+        asked = messages                            # (the request's own, before the prompt leaves anything out)
+        if on:
+            noted = self._tool_repeat(messages)
+            if blocked and len(noted) == len(messages) and messages and messages[-1].get("role") == "user" \
+                    and loop_guard.go_on(messages[-1]):     # "continue": which calls stay blocked, said at once
+                noted = messages + [{"role": "user", "content": loop_guard.blocked_note(blocked)}]
+            messages = self._collapse(messages) + noted[len(messages):]
+        given, force = kwargs, kwargs.get("_force_tool")
+        kwargs, prefill = self._prompt_options(tools, given)
         given["_blocked"] = self._block_suffixes(blocked, tools, kwargs) if blocked and force is None else None
         if looping and tools and force is None and not loop_guard.answers_user(asked):   # (an answer to the user ends)
             keep = self._keep_suffix(tools, kwargs)
@@ -3956,17 +3964,13 @@ class Service:
         return ids, thinking, max_new
 
     def chat_prompt(self, req: dict):
-        """A chat request's template messages, tools and kwargs as prepare() gets them (the run config's thinking
-        level included), for measuring its prompt without running it."""
+        """Arguments for render_ids, including the opening that prepare appends before generation."""
         messages, tools, kw = openai_to_messages(req, deepseek=getattr(self.template, "deepseek", False), glm_dsa=getattr(self.template, "glm_dsa", False))
-        kw = {k: v for k, v in kw.items() if k != "_force_tool"}
         if req.get("strata_mcp") is True and self.mcp is not None:
             own = {t.get("name") for t in tools or []}
             tools = (tools or []) + self.mcp.template_tools(exclude=own) or None
-        if self.default_effort and "reasoning_effort" not in kw and "enable_thinking" not in kw:
-            kw = {**kw, **(deepseek_effort_kwargs(self.default_effort) if getattr(self.template, "deepseek", False)
-                                  else effort_kwargs(self.default_effort))}
-        return messages, tools, kw
+        kwargs, prefill = self._prompt_options(tools, kw)
+        return messages, tools, kwargs, prefill
 
     def tokenize(self, req: dict) -> dict:
         """POST /tokenize (llama.cpp's and vLLM's): the ids of `content` (llama.cpp's name) or `prompt` (vLLM's), or
@@ -3974,8 +3978,7 @@ class Service:
         picture as its marker).  A special token's text in the text is that token unless parse_special is false;
         add_special (or add_special_tokens) puts the tokenizer's BOS first."""
         if "messages" in req:
-            messages, tools, kw = self.chat_prompt(req)
-            ids = self.render_ids(messages, tools, kw)
+            ids = self.render_ids(*self.chat_prompt(req))
         else:
             text = req.get("content", req.get("prompt"))
             if not isinstance(text, str):
@@ -3998,12 +4001,13 @@ class Service:
         """POST /api/tokens: how many tokens this chat request's prompt takes - the same template, thinking level,
         tools and tokenizer as prepare(), with nothing run (no image encoder: a picture or a video counts as its
         marker, so the count is approximate then).  The web app's context meter."""
-        messages, tools, kw = self.chat_prompt(req)
+        messages, tools, kw, prefill = self.chat_prompt(req)
+        n = len(self.render_ids(messages, tools, kw, prefill))
         if getattr(self.template, "deepseek", False) or isinstance(self.vision, mm3_vision.Vision):
             # (DeepSeek, MiniMax: the engine's own vision tower - a picture's span is its resize's)
             sources = (deepseek_images(messages) if getattr(self.template, "deepseek", False)
                        else [src for kind, src in media_of(messages) if kind == "image"])
-            n, approximate = len(self.render_ids(messages, tools, kw)), bool(sources)
+            approximate = bool(sources)
             if sources and isinstance(self.vision, ENGINE_VISION):
                 try:
                     n += sum(self.vision.picture(src).tokens - 1 for src in sources)
@@ -4013,7 +4017,7 @@ class Service:
             return {"tokens": n, "images": len(sources), "approximate": approximate,
                     "max_context": self.engine.max_context}
         media = media_of(messages)
-        return {"tokens": len(self.render_ids(messages, tools, kw)), "images": len(media),
+        return {"tokens": n, "images": len(media),
                 "approximate": bool(media), "max_context": self.engine.max_context}
 
     @staticmethod
@@ -4967,7 +4971,7 @@ class Service:
             finish = "disconnect"
             raise
         finally:
-            if emb:
+            if emb and emb != getattr(self.embeddings, "shared_path", None):  # run_deep owns a repeated prompt's file
                 Path(emb).unlink(missing_ok=True)
             book = None                                 # (the savings' count: after the lock, it writes a file)
             with self.status_lock:

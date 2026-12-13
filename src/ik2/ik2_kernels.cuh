@@ -312,7 +312,7 @@ struct MvConv {
     float* y = nullptr;
 };
 /// ... and with rows that take another input: the rows [r0, r0 + n) of a0 and of a1 are products with a0.x and
-/// a1.x (a layer's fused q | k | v | r | gate matrix whose q, k and v each have an input of their own: one launch).
+/// a1.x (a layer's fused q | k | v | r | gate matrix whose q, k and v each have an input of their own).
 struct MvAlt {
     const float* x = nullptr;
     int r0 = 0, n = 0;
@@ -471,10 +471,10 @@ void experts_pf_nvfp4(const PfTile* tiles, int n_tiles, int bm, int which, const
 /// ... on the host (the reference of the tests, and the embedding's rows).
 void decode_host(int type, const uint8_t* blocks, size_t n, float* out);
 
-// ---- the block path: a few tokens at once (2 .. 8, a speculative step's verify window) on the resident path, every
+// ---- the block path: a few tokens at once (2 .. 32, a speculative step's verify window) on the resident path, every
 // position read from the device (pos [T]: the tokens' positions, consecutive) so that a step's launches replay
 
-/// attn_decode_mma for the T tokens of a window (T * H / Hkv <= 24): q16 [T][H][D]; r: a token's [H][d_rel] r_ld
+/// attn_decode_mma for T tokens (split into slices with T_slice * H / Hkv <= 24): q16 [T][H][D]; r: a token's [H][d_rel] r_ld
 /// floats apart; sink [T][H]; a token's keys its own (causal, its window); gate rows gate_ld apart; out, out16
 /// [T][H][D].  scratch: attn_block_scratch floats.
 void attn_block_f16(const uint16_t* q16, const float* r, int r_ld, const float* sink, const uint16_t* kc,
