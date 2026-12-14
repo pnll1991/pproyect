@@ -152,6 +152,45 @@ def _action_only(content: str, tools: Any, structured: bool) -> bool:
                 and _ACTION_ONLY.fullmatch(text) and not re.search(r"\.\s", text))
 
 
+_NON_QUERY_KEYS = frozenset({"content", "newText", "replacement", "oldText", "text", "body", "patch", "diff"})
+_TOOL_ERROR_RE = re.compile(
+    r"\b(?:invalid parameters?|error|failed|exception|traceback|not found|denied|unknown tool|validation|expected a value)\b|\brc=[1-9]\d*\b",
+    re.I,
+)
+
+
+def _msg_text_content(msg: dict[str, Any]) -> str:
+    c = msg.get("content")
+    if isinstance(c, str):
+        return c
+    if isinstance(c, list):
+        parts: list[str] = []
+        for part in c:
+            if isinstance(part, dict) and isinstance(part.get("text"), str):
+                parts.append(part["text"])
+            elif isinstance(part, str):
+                parts.append(part)
+        return "\n".join(parts)
+    return ""
+
+
+def _tc_names(tcs: list[dict[str, Any]] | None) -> tuple[str, ...]:
+    if not tcs:
+        return ()
+    return tuple(str(tc.get("function", {}).get("name", "")) for tc in tcs if isinstance(tc, dict))
+
+
+def _tool_error_signature(tool_msgs: list[dict[str, Any]]) -> str | None:
+    if not tool_msgs:
+        return None
+    joined = "\n".join(t for m in tool_msgs if (t := _msg_text_content(m).strip()))
+    if not joined:
+        return None
+    if any(m.get("isError") is True for m in tool_msgs) or _TOOL_ERROR_RE.search(joined):
+        return _WS_RE.sub(" ", joined).strip()[:300]
+    return None
+
+
 def _tool_calls_similar(
     tcs_a: list[dict[str, Any]] | None,
     tcs_b: list[dict[str, Any]] | None,
@@ -171,13 +210,31 @@ def _tool_calls_similar(
         raw_b = _parse_tc_args(fn_b.get("arguments", ""))
         if raw_a == raw_b:
             continue
-        if name_a != "bash" or not isinstance(raw_a, dict) or not isinstance(raw_b, dict):
+        if not isinstance(raw_a, dict) or not isinstance(raw_b, dict):
             return False
-        if not all(isinstance(args.get("command"), str) for args in (raw_a, raw_b)):
+        if name_a == "bash":
+            if not all(isinstance(args.get("command"), str) for args in (raw_a, raw_b)):
+                return False
+            if any(raw_a.get(k) != raw_b.get(k) for k in (raw_a.keys() | raw_b.keys()) - {"command", "description"}):
+                return False
+            if _shell_key(raw_a["command"]) != _shell_key(raw_b["command"]):
+                return False
+            continue
+        if raw_a.keys() != raw_b.keys():
             return False
-        if any(raw_a.get(k) != raw_b.get(k) for k in (raw_a.keys() | raw_b.keys()) - {"command", "description"}):
-            return False
-        if _shell_key(raw_a["command"]) != _shell_key(raw_b["command"]):
+        for k in raw_a:
+            va, vb = raw_a[k], raw_b[k]
+            if va == vb:
+                continue
+            if (
+                k not in _NON_QUERY_KEYS
+                and isinstance(va, str)
+                and isinstance(vb, str)
+                and min(len(va), len(vb)) >= 40
+                and min(len(va), len(vb)) / max(len(va), len(vb)) >= 0.80
+                and (va.startswith(vb) or vb.startswith(va))
+            ):
+                continue
             return False
     return True
 
@@ -220,8 +277,8 @@ def _resolve_reasoning_effort(req: dict[str, Any]) -> str:
 
 
 def _collapse_duplicate_tool_cycles(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Collapse consecutive identical or near-duplicate (assistant tool_calls + tool results) loop cycles."""
-    groups: list[tuple[list[dict[str, Any]] | None, list[dict[str, Any]]]] = []
+    """Collapse consecutive identical, near-duplicate, or same-error tool loop cycles."""
+    groups: list[tuple[list[dict[str, Any]] | None, str | None, list[dict[str, Any]]]] = []
     i = 0
     n = len(messages)
     while i < n:
@@ -229,24 +286,36 @@ def _collapse_duplicate_tool_cycles(messages: list[dict[str, Any]]) -> list[dict
         if m.get("role") == "assistant" and m.get("tool_calls"):
             tcs = m.get("tool_calls")
             cycle = [m]
+            tool_msgs: list[dict[str, Any]] = []
             j = i + 1
             while j < n and messages[j].get("role") == "tool":
                 cycle.append(messages[j])
+                tool_msgs.append(messages[j])
                 j += 1
-            if tcs and groups and groups[-1][0] is not None and (
-                _tc_signature(groups[-1][0]) == _tc_signature(tcs)
-                or _tool_calls_similar(groups[-1][0], tcs)
-            ):
-                # Replace immediate duplicate/near-duplicate cycle with the latest one so induction heads don't loop
-                groups[-1] = (tcs, cycle)
-            else:
-                groups.append((tcs, cycle))
+            err_sig = _tool_error_signature(tool_msgs)
+            if tcs and groups and groups[-1][0] is not None:
+                prev_tcs, prev_err, _ = groups[-1]
+                same_err = (
+                    err_sig is not None
+                    and err_sig == prev_err
+                    and _tc_names(prev_tcs) == _tc_names(tcs)
+                )
+                if (
+                    same_err
+                    or _tc_signature(prev_tcs) == _tc_signature(tcs)
+                    or _tool_calls_similar(prev_tcs, tcs)
+                ):
+                    # Replace immediate duplicate/near-duplicate/same-error cycle with the latest one
+                    groups[-1] = (tcs, err_sig, cycle)
+                    i = j
+                    continue
+            groups.append((tcs, err_sig, cycle))
             i = j
         else:
-            groups.append((None, [m]))
+            groups.append((None, None, [m]))
             i += 1
     flat: list[dict[str, Any]] = []
-    for _, chunk in groups:
+    for _, _, chunk in groups:
         flat.extend(chunk)
     return flat
 
@@ -427,7 +496,16 @@ def _parse_tool_batch(
                 return None
             offset = param.end()
             prop = props.get(key)
-            args[key] = _coerce_param(value, prop.get("type") if isinstance(prop, dict) else None)
+            val = _coerce_param(value, prop.get("type") if isinstance(prop, dict) else None)
+            if isinstance(prop, dict):
+                if isinstance(val, str):
+                    if isinstance(prop.get("maxLength"), int) and len(val) > prop["maxLength"]:
+                        return None
+                    if isinstance(prop.get("minLength"), int) and len(val) < prop["minLength"]:
+                        return None
+                if isinstance(prop.get("enum"), list) and val not in prop["enum"]:
+                    return None
+            args[key] = val
         if body[offset:].strip() or not all(k in args for k in schema.get("required", [])):
             return None
         if (schema.get("additionalProperties") is False and not schema.get("patternProperties")
@@ -475,36 +553,46 @@ def _is_duplicate_tool_call(
     cur_tcs: list[dict[str, Any]],
     messages: list[dict[str, Any]],
 ) -> bool:
-    """Compare with the last completed batch. A read after an edit is useful again."""
+    """Compare with recent completed batches, breaking exact, near-duplicate, or 3x error streaks."""
     cur_sig = _tc_signature(cur_tcs)
     if not cur_sig:
         return False
-    results = set()
+    cur_names = _tc_names(cur_tcs)
+
+    cycles: list[tuple[list[dict[str, Any]], list[dict[str, Any]]]] = []
+    tool_buf: list[dict[str, Any]] = []
     for m in reversed(messages):
-        if m.get("role") == "tool":
-            results.add(m.get("tool_call_id"))
-            continue
-        if m.get("role") != "assistant" or not m.get("tool_calls"):
+        if not isinstance(m, dict):
             break
-        prev_tcs = m["tool_calls"]
-        return (bool(results) and all(tc.get("id") in results for tc in prev_tcs)
-                and (_tc_signature(prev_tcs) == cur_sig or _tool_calls_similar(cur_tcs, prev_tcs)))
+        if m.get("role") == "tool":
+            tool_buf.append(m)
+            continue
+        if m.get("role") == "assistant" and m.get("tool_calls"):
+            prev_tcs = m["tool_calls"]
+            tmsgs = list(reversed(tool_buf))
+            results = {tm.get("tool_call_id") for tm in tmsgs}
+            if not results or not all(tc.get("id") in results for tc in prev_tcs):
+                break
+            cycles.append((prev_tcs, tmsgs))
+            tool_buf = []
+            if len(cycles) >= 3:
+                break
+            continue
+        break
+
+    if not cycles:
+        return False
+    last_tcs, _ = cycles[0]
+    if _tc_signature(last_tcs) == cur_sig or _tool_calls_similar(cur_tcs, last_tcs):
+        return True
+
+    if len(cycles) >= 3:
+        sigs = [_tool_error_signature(tmsgs) for _, tmsgs in cycles[:3]]
+        if sigs[0] is not None and all(s == sigs[0] for s in sigs) and all(
+            _tc_names(ptcs) == cur_names for ptcs, _ in cycles[:3]
+        ):
+            return True
     return False
-
-
-def _msg_text_content(msg: dict[str, Any]) -> str:
-    c = msg.get("content")
-    if isinstance(c, str):
-        return c
-    if isinstance(c, list):
-        parts: list[str] = []
-        for part in c:
-            if isinstance(part, dict) and isinstance(part.get("text"), str):
-                parts.append(part["text"])
-            elif isinstance(part, str):
-                parts.append(part)
-        return "\n".join(parts)
-    return ""
 
 
 def _is_repeated_text(

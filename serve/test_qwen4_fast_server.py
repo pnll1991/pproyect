@@ -711,6 +711,74 @@ class StreamingAndSamplingServerTests(unittest.TestCase):
                 self.assertEqual(tcs_l, [])
                 self.assertEqual(frames_l[-1]["choices"][0]["finish_reason"], "stop")
 
+    def test_schema_constraints_growing_prefix_and_repeated_error_streak(self):
+        import json
+        import serve.qwen4_fast_server as server
+
+        # 1. maxLength / minLength / enum validation in _parse_tool_batch
+        tools = [{"type": "function", "function": {"name": "orchestrator_capabilities", "parameters": {
+            "type": "object",
+            "properties": {
+                "search": {"type": "string", "minLength": 2, "maxLength": 200},
+                "scope": {"type": "string", "enum": ["all", "models"]},
+            },
+            "required": ["search"],
+        }}}]
+        too_long = "<tool_call><function=orchestrator_capabilities><parameter=search>" + ("x" * 220) + "</parameter></function></tool_call>"
+        too_short = "<tool_call><function=orchestrator_capabilities><parameter=search>a</parameter></function></tool_call>"
+        bad_enum = "<tool_call><function=orchestrator_capabilities><parameter=search>deepseek</parameter><parameter=scope>invalid</parameter></function></tool_call>"
+        valid_call = "<tool_call><function=orchestrator_capabilities><parameter=search>opencode deepseek</parameter><parameter=scope>models</parameter></function></tool_call>"
+        self.assertIsNone(server._parse_tool_batch(too_long, tools))
+        self.assertIsNone(server._parse_tool_batch(too_short, tools))
+        self.assertIsNone(server._parse_tool_batch(bad_enum, tools))
+        parsed_ok = server._parse_tool_batch(valid_call, tools)
+        self.assertIsNotNone(parsed_ok)
+        self.assertEqual(json.loads(parsed_ok[1][0]["function"]["arguments"]), {"search": "opencode deepseek", "scope": "models"})
+
+        # 2. Growing-prefix non-bash query arguments flagged, short queries & edit bodies allowed
+        mk = lambda name, args, tid="c1": [{
+            "id": tid, "type": "function",
+            "function": {"name": name, "arguments": json.dumps(args)},
+        }]
+        base_q = "opencode-go deepseek-v3.2-flash-free complete list models available now"
+        self.assertTrue(server._tool_calls_similar(
+            mk("orchestrator_capabilities", {"search": base_q}),
+            mk("orchestrator_capabilities", {"search": base_q + " full catalog"}),
+        ))
+        self.assertFalse(server._tool_calls_similar(
+            mk("orchestrator_capabilities", {"search": "opencode"}),
+            mk("orchestrator_capabilities", {"search": "deepseek"}),
+        ))
+        self.assertFalse(server._tool_calls_similar(
+            mk("edit", {"path": "a.py", "newText": "x" * 60}),
+            mk("edit", {"path": "a.py", "newText": ("x" * 60) + " extra line"}),
+        ))
+
+        # 3. 3x consecutive identical error streak triggers loop guard & collapses, 3x OK distinct args do not
+        err_msg = "Invalid parameters for tool 'orchestrator_capabilities': Expected a value with a length of at most 200"
+        msgs = [{"role": "user", "content": "check models"}]
+        for k in range(3):
+            cid = f"c{k}"
+            msgs.append({"role": "assistant", "tool_calls": mk("orchestrator_capabilities", {"search": f"q{k}"}, tid=cid)})
+            msgs.append({"role": "tool", "tool_call_id": cid, "isError": True, "content": err_msg})
+
+        self.assertTrue(server._is_duplicate_tool_call(
+            mk("orchestrator_capabilities", {"search": "completely new query"}, tid="c3"),
+            msgs,
+        ))
+        collapsed = server._collapse_duplicate_tool_cycles(msgs)
+        self.assertEqual(len(collapsed), 3)  # user + latest failed cycle only
+
+        ok_msgs = [{"role": "user", "content": "copy dlls"}]
+        for k in range(3):
+            cid = f"ok{k}"
+            ok_msgs.append({"role": "assistant", "tool_calls": mk("bash", {"command": f"cp lib{k}.dll out/"}, tid=cid)})
+            ok_msgs.append({"role": "tool", "tool_call_id": cid, "content": "OK"})
+        self.assertFalse(server._is_duplicate_tool_call(
+            mk("bash", {"command": "cp lib3.dll out/"}, tid="ok3"),
+            ok_msgs,
+        ))
+
 
 if __name__ == "__main__":
     unittest.main()
