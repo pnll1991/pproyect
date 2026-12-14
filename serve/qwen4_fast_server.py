@@ -313,6 +313,60 @@ def _coerce_param(val: str, expected_type: str | None) -> Any:
     return val
 
 
+_FENCE_OPEN_RE = re.compile(r"^[ ]{0,3}(`{3,}|~{3,})(.*)$")
+
+
+def _in_markdown_fence(intro: str) -> bool:
+    """Return True only when a line-start CommonMark fenced code block is open in intro."""
+    fence_ch = ""
+    fence_len = 0
+    for line in intro.splitlines(keepends=True):
+        if not line.endswith(("\n", "\r")):
+            continue
+        stripped = line.rstrip("\r\n")
+        if not fence_ch:
+            m = _FENCE_OPEN_RE.match(stripped)
+            if m:
+                marks, info = m.groups()
+                if marks[0] == "`" and "`" in info:
+                    continue
+                fence_ch = marks[0]
+                fence_len = len(marks)
+        else:
+            close = re.match(r"^[ ]{0,3}(" + re.escape(fence_ch) + r"{3,})[ \t]*$", stripped)
+            if close and len(close.group(1)) >= fence_len:
+                fence_ch = ""
+                fence_len = 0
+    return bool(fence_ch)
+
+
+def _open_backtick_run(text: str) -> int:
+    """Return length of an unclosed CommonMark backtick span in the current paragraph."""
+    para = re.split(r"\r?\n[ \t]*\r?\n", text)[-1]
+    open_len = 0
+    for m in re.finditer(r"`+", para):
+        run_len = len(m.group(0))
+        if open_len == 0:
+            open_len = run_len
+        elif run_len == open_len:
+            open_len = 0
+    return open_len
+
+
+def _has_exact_backtick_run(text: str, length: int) -> bool:
+    return any(len(m.group(0)) == length for m in re.finditer(r"`+", text))
+
+
+def _is_inline_quoted_call(intro: str, batch: str) -> bool:
+    """Return True when an unclosed backtick run in intro closes after the call batch."""
+    open_len = _open_backtick_run(intro)
+    if open_len <= 0:
+        return False
+    close_idx = batch.rfind("</tool_call>")
+    tail = batch[close_idx + len("</tool_call>"):] if close_idx >= 0 else batch
+    return _has_exact_backtick_run(tail, open_len)
+
+
 def _parse_tool_batch(
     text: str, tools: list[dict[str, Any]],
 ) -> tuple[str, list[dict[str, Any]]] | None:
@@ -322,18 +376,6 @@ def _parse_tool_batch(
         start = 0
         batch = "<tool_call>" + text + "</tool_call>"
     else:
-        start = text.find("<tool_call>")
-        if start < 0:
-            return text, []
-        intro = text[:start]
-        batch = text[start:]
-        # The template can append calls directly to prose. Quoted examples
-        # and mentions of the tag itself are ordinary answer text.
-        if (intro.count("```") % 2 or intro.count("~~~") % 2 or intro.count("`") % 2
-                or (intro.endswith("``") and batch.endswith("``"))):
-            return text, []
-        if intro and "<function=" not in batch and "</tool_call>" not in batch:
-            return text, []
         if text.startswith(("{", "[", '"')):
             try:
                 json.loads(text)
@@ -341,6 +383,25 @@ def _parse_tool_batch(
                 pass
             else:
                 return text, []
+        search_from = 0
+        start = -1
+        batch = ""
+        while True:
+            cand = text.find("<tool_call>", search_from)
+            if cand < 0:
+                return text, []
+            intro = text[:cand]
+            cand_batch = text[cand:]
+            if _in_markdown_fence(intro) or _is_inline_quoted_call(intro, cand_batch):
+                search_from = cand + len("<tool_call>")
+                continue
+            # The template can append calls directly to prose. Literal mentions
+            # of the tag itself are ordinary answer text.
+            if intro and "<function=" not in cand_batch and "</tool_call>" not in cand_batch:
+                return text, []
+            start = cand
+            batch = cand_batch
+            break
 
     functions = [tool.get("function", tool) for tool in tools]
     schemas = {fn["name"]: fn.get("parameters") or {} for fn in functions}
@@ -689,29 +750,32 @@ class IncrementalStreamEmitter:
                 self.emitted_any_prose = True
             return out
 
-        # Check if a tool batch starts in the unexamined buffer.
-        for tag in ("<tool_call>", "<function="):
-            idx = buf.find(tag)
-            if idx >= 0:
-                intro = buf[:idx]
-                quoted = (
-                    intro.count("```") % 2
-                    or intro.count("~~~") % 2
-                    or intro.count("`") % 2
-                    or (intro.endswith("``") and buf[idx:].endswith("``"))
-                )
-                json_wrapped = buf.lstrip().startswith(("{", "[", '"'))
-                if not quoted and not json_wrapped:
-                    if idx > self._content_sent:
-                        raw = buf[self._content_sent:idx]
-                        self._content_sent = idx
-                        out = _SPECIAL_TOK_RE.sub("", raw)
-                    else:
-                        out = ""
-                    self._buffering_tools = True
-                    if out:
-                        self.emitted_any_prose = True
-                    return out
+        # Check if an un-fenced tool batch starts in the unexamined buffer.
+        json_wrapped = buf.lstrip().startswith(("{", "["))
+        if not json_wrapped:
+            best_idx = -1
+            for tag in ("<tool_call>", "<function="):
+                pos = self._content_sent
+                while True:
+                    idx = buf.find(tag, pos)
+                    if idx < 0:
+                        break
+                    if not _in_markdown_fence(buf[:idx]):
+                        if best_idx < 0 or idx < best_idx:
+                            best_idx = idx
+                        break
+                    pos = idx + len(tag)
+            if best_idx >= 0:
+                if best_idx > self._content_sent:
+                    raw = buf[self._content_sent:best_idx]
+                    self._content_sent = best_idx
+                    out = _SPECIAL_TOK_RE.sub("", raw)
+                else:
+                    out = ""
+                self._buffering_tools = True
+                if out:
+                    self.emitted_any_prose = True
+                return out
 
         if final:
             if len(buf) <= self._content_sent:
@@ -732,6 +796,20 @@ class IncrementalStreamEmitter:
             return ""
         raw = buf[self._content_sent:limit]
         self._content_sent = limit
+        out = _SPECIAL_TOK_RE.sub("", raw)
+        if out:
+            self.emitted_any_prose = True
+        return out
+
+    def flush_buffered_prose(self) -> str:
+        """Release held-back text when parsing confirms it contained no tool call."""
+        if not self._buffering_tools:
+            return ""
+        self._buffering_tools = False
+        if len(self._content_buf) <= self._content_sent:
+            return ""
+        raw = self._content_buf[self._content_sent:]
+        self._content_sent = len(self._content_buf)
         out = _SPECIAL_TOK_RE.sub("", raw)
         if out:
             self.emitted_any_prose = True
@@ -1081,6 +1159,14 @@ def make_handler(engine: Qwen4Engine, model_ids: list[str],
                                         final_calls = []
                                         final_reason = "stop"
                             else:
+                                if not calls and emitter._buffering_tools:
+                                    rem = emitter.flush_buffered_prose()
+                                    if rem:
+                                        rem_delta: dict[str, Any] = {"content": rem}
+                                        if not emitter.emitted_role:
+                                            rem_delta["role"] = "assistant"
+                                            emitter.emitted_role = True
+                                        emit_chunk(rem_delta)
                                 final_reason = "tool_calls" if calls else "stop"
 
                         if final_calls:

@@ -592,6 +592,125 @@ class StreamingAndSamplingServerTests(unittest.TestCase):
         self.assertNotIn("HTTP/1.0 503", raw3)
         self.assertNotIn("Generation failed", raw3)
 
+    def test_midline_backticks_before_tool_call_and_streaming_literal_flush(self):
+        import http.client
+        import http.server
+        import json
+        import threading
+        import serve.qwen4_fast_server as server
+
+        tok = self.ByteTok()
+        tools = [{"type": "function", "function": {"name": "bash", "parameters": {
+            "type": "object", "properties": {"command": {"type": "string"}}, "required": ["command"]}}}]
+
+        class ScriptedStreamEngine:
+            supports_streaming = True
+            supports_sampling = True
+            native_cjk_mask = False
+
+            def __init__(self):
+                self.tok = tok
+                self.chunks_script = []
+
+            def is_alive(self):
+                return True
+
+            def prepare_prompt(self, messages, **kwargs):
+                return [1, 2, 3]
+
+            def cancel(self, req_id=None):
+                pass
+
+            def generate(self, messages, **kwargs):
+                full = tok.decode([x for c in self.chunks_script for x in c], skip_special_tokens=False)
+                return full, 10, 20
+
+            def generate_stream(self, messages, max_tokens=8192, tools=None, effort="high",
+                                budget=None, sampling=None, ban_cjk=False, cancel_event=None,
+                                on_chunk_ids=None, on_progress=None, on_req_id=None):
+                if on_req_id:
+                    on_req_id(1)
+                for c in self.chunks_script:
+                    if on_chunk_ids:
+                        on_chunk_ids(c)
+                full = tok.decode([x for c in self.chunks_script for x in c], skip_special_tokens=False)
+                return full, 10, 20, "stop"
+
+        eng = ScriptedStreamEngine()
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), server.make_handler(eng, ["qwen4"]))
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(lambda: (srv.shutdown(), srv.server_close()))
+        port = srv.server_address[1]
+
+        def post(payload):
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            conn.request("POST", "/v1/chat/completions", json.dumps(payload), {"Content-Type": "application/json"})
+            resp = conn.getresponse()
+            raw = resp.read().decode("utf-8")
+            conn.close()
+            return resp.status, raw
+
+        # 1. Exact incident repro: mid-line "```opciones" + inline code before real <tool_call>
+        incident_text = (
+            'El bloque queda oculto y los botones se ven (el `false` anterior era porque mi propio prompt '
+            'menciona "```opciones"). Ahora toca un botón:'
+            '<tool_call>\n<function=bash>\n<parameter=command>\npwd\n</parameter>\n</function>\n</tool_call>'
+        )
+        eng.chunks_script = [tok.encode_bytes("</think>"), tok.encode_bytes(incident_text[:70]), tok.encode_bytes(incident_text[70:])]
+        for stream in (False, True):
+            st, raw = post({"model": "qwen4", "stream": stream, "messages": [{"role": "user", "content": "ok"}], "tools": tools})
+            self.assertEqual(st, 200)
+            if not stream:
+                body = json.loads(raw)
+                choice = body["choices"][0]
+                self.assertEqual(choice["finish_reason"], "tool_calls")
+                self.assertNotIn("<tool_call>", choice["message"]["content"] or "")
+                self.assertEqual(choice["message"]["tool_calls"][0]["function"]["name"], "bash")
+                self.assertEqual(json.loads(choice["message"]["tool_calls"][0]["function"]["arguments"]), {"command": "pwd"})
+            else:
+                frames = [json.loads(line[6:]) for line in raw.splitlines() if line.startswith("data: {")]
+                content = "".join(f["choices"][0]["delta"].get("content", "") for f in frames)
+                tcs = [tc for f in frames for tc in f["choices"][0]["delta"].get("tool_calls", [])]
+                self.assertNotIn("<tool_call>", content)
+                self.assertIn('"```opciones"', content)
+                self.assertEqual(len(tcs), 1)
+                self.assertEqual(tcs[0]["function"]["name"], "bash")
+                self.assertEqual(json.loads(tcs[0]["function"]["arguments"]), {"command": "pwd"})
+                self.assertEqual(frames[-1]["choices"][0]["finish_reason"], "tool_calls")
+
+        # 2. Fenced XML example followed by a real <tool_call> in streaming mode
+        fenced_then_call = (
+            "Example:\n```xml\n<tool_call><function=bash><parameter=command>echo ex</parameter></function></tool_call>\n```\n"
+            "Now run:<tool_call><function=bash><parameter=command>ls</parameter></function></tool_call>"
+        )
+        eng.chunks_script = [tok.encode_bytes("</think>" + fenced_then_call[:60]), tok.encode_bytes(fenced_then_call[60:])]
+        st_f, raw_f = post({"model": "qwen4", "stream": True, "messages": [{"role": "user", "content": "ok"}], "tools": tools})
+        self.assertEqual(st_f, 200)
+        frames_f = [json.loads(line[6:]) for line in raw_f.splitlines() if line.startswith("data: {")]
+        content_f = "".join(f["choices"][0]["delta"].get("content", "") for f in frames_f)
+        tcs_f = [tc for f in frames_f for tc in f["choices"][0]["delta"].get("tool_calls", [])]
+        self.assertIn("```xml", content_f)
+        self.assertIn("echo ex", content_f)
+        self.assertEqual(len(tcs_f), 1)
+        self.assertEqual(json.loads(tcs_f[0]["function"]["arguments"]), {"command": "ls"})
+        self.assertEqual(frames_f[-1]["choices"][0]["finish_reason"], "tool_calls")
+
+        # 3. Inline-quoted <tool_call> example & literal <tool_call> mention flush cleanly in streaming mode
+        for lit in (
+            "Example: `<tool_call><function=bash><parameter=command>pwd</parameter></function></tool_call>`.",
+            "The <tool_call> tag wraps a call.",
+        ):
+            with self.subTest(lit=lit):
+                eng.chunks_script = [tok.encode_bytes("</think>" + lit[:20]), tok.encode_bytes(lit[20:])]
+                st_l, raw_l = post({"model": "qwen4", "stream": True, "messages": [{"role": "user", "content": "ok"}], "tools": tools})
+                self.assertEqual(st_l, 200)
+                frames_l = [json.loads(line[6:]) for line in raw_l.splitlines() if line.startswith("data: {")]
+                content_l = "".join(f["choices"][0]["delta"].get("content", "") for f in frames_l)
+                tcs_l = [tc for f in frames_l for tc in f["choices"][0]["delta"].get("tool_calls", [])]
+                self.assertEqual(content_l, lit)
+                self.assertEqual(tcs_l, [])
+                self.assertEqual(frames_l[-1]["choices"][0]["finish_reason"], "stop")
+
 
 if __name__ == "__main__":
     unittest.main()
