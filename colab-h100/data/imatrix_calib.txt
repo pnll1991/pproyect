@@ -1,0 +1,489 @@
+# Corpus de calibración imatrix — pproyect (Qwen4-35B-A3B)
+# Dominios: Rust, TypeScript/Node, CUDA/C++, XML tool-calling, JSON estricto, logs Linux/systemd y español técnico.
+# 100% sintético y sanitizado.
+
+---
+[BLOQUE 01 — RUST: PARSER DE CONFIGURACIÓN Y RING BUFFER DE LATENCIAS]
+
+```rust
+use std::collections::BTreeMap;
+use std::fmt;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConfigError {
+    EmptyKey { line: usize },
+    MissingSeparator { line: usize },
+    InvalidPort { line: usize, value: String },
+}
+
+impl fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::EmptyKey { line } => write!(f, "clave vacía en línea {line}"),
+            Self::MissingSeparator { line } => write!(f, "falta '=' en línea {line}"),
+            Self::InvalidPort { line, value } => {
+                write!(f, "puerto inválido '{value}' en línea {line}")
+            }
+        }
+    }
+}
+
+pub fn parse_env_config(src: &str) -> Result<BTreeMap<String, String>, ConfigError> {
+    let mut map = BTreeMap::new();
+    for (idx, raw) in src.lines().enumerate() {
+        let line_no = idx + 1;
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let (k, v) = line
+            .split_once('=')
+            .ok_or(ConfigError::MissingSeparator { line: line_no })?;
+        let key = k.trim();
+        if key.is_empty() {
+            return Err(ConfigError::EmptyKey { line: line_no });
+        }
+        let val = v.trim().trim_matches('"').to_string();
+        if key == "PORT" && val.parse::<u16>().is_err() {
+            return Err(ConfigError::InvalidPort {
+                line: line_no,
+                value: val,
+            });
+        }
+        map.insert(key.to_string(), val);
+    }
+    Ok(map)
+}
+
+pub struct LatencyRing {
+    buf: Vec<u64>,
+    head: usize,
+    len: usize,
+}
+
+impl LatencyRing {
+    pub fn with_capacity(cap: usize) -> Self {
+        assert!(cap > 0, "la capacidad debe ser mayor a cero");
+        Self {
+            buf: vec![0; cap],
+            head: 0,
+            len: 0,
+        }
+    }
+
+    pub fn push(&mut self, micros: u64) {
+        self.buf[self.head] = micros;
+        self.head = (self.head + 1) % self.buf.len();
+        if self.len < self.buf.len() {
+            self.len += 1;
+        }
+    }
+
+    pub fn percentile(&self, p: f64) -> Option<u64> {
+        if self.len == 0 {
+            return None;
+        }
+        let mut sorted: Vec<u64> = self.buf[..self.len].to_vec();
+        sorted.sort_unstable();
+        let rank = ((p.clamp(0.0, 1.0)) * (sorted.len() - 1) as f64).round() as usize;
+        sorted.get(rank).copied()
+    }
+}
+```
+
+---
+[BLOQUE 02 — TYPESCRIPT/NODE: PARSER SSE INCREMENTAL Y VALIDACIÓN ESTRICTA]
+
+```ts
+export interface SseEvent {
+  id?: string;
+  event: string;
+  data: string;
+  retry?: number;
+}
+
+export class IncrementalSseParser {
+  private buffer = "";
+  private eventType = "message";
+  private dataLines: string[] = [];
+  private lastId: string | undefined;
+  private retryMs: number | undefined;
+
+  public push(chunk: string): SseEvent[] {
+    this.buffer += chunk;
+    const emitted: SseEvent[] = [];
+
+    let newlineIdx = this.buffer.indexOf("\n");
+    while (newlineIdx !== -1) {
+      let line = this.buffer.slice(0, newlineIdx);
+      this.buffer = this.buffer.slice(newlineIdx + 1);
+      if (line.endsWith("\r")) {
+        line = line.slice(0, -1);
+      }
+
+      if (line === "") {
+        const evt = this.flushEvent();
+        if (evt) emitted.push(evt);
+      } else if (!line.startsWith(":")) {
+        this.parseField(line);
+      }
+      newlineIdx = this.buffer.indexOf("\n");
+    }
+
+    return emitted;
+  }
+
+  public finish(): SseEvent[] {
+    if (this.buffer.length > 0) {
+      const trailing = this.buffer.endsWith("\r")
+        ? this.buffer.slice(0, -1)
+        : this.buffer;
+      this.buffer = "";
+      if (trailing && !trailing.startsWith(":")) {
+        this.parseField(trailing);
+      }
+    }
+    const evt = this.flushEvent();
+    return evt ? [evt] : [];
+  }
+
+  private parseField(line: string): void {
+    const colon = line.indexOf(":");
+    const field = colon === -1 ? line : line.slice(0, colon);
+    let value = colon === -1 ? "" : line.slice(colon + 1);
+    if (value.startsWith(" ")) {
+      value = value.slice(1);
+    }
+
+    if (field === "event") {
+      this.eventType = value || "message";
+    } else if (field === "data") {
+      this.dataLines.push(value);
+    } else if (field === "id" && !value.includes("\0")) {
+      this.lastId = value;
+    } else if (field === "retry" && /^[0-9]+$/.test(value)) {
+      this.retryMs = Number.parseInt(value, 10);
+    }
+  }
+
+  private flushEvent(): SseEvent | null {
+    if (this.dataLines.length === 0) {
+      this.eventType = "message";
+      return null;
+    }
+    const evt: SseEvent = {
+      event: this.eventType,
+      data: this.dataLines.join("\n"),
+      ...(this.lastId !== undefined ? { id: this.lastId } : {}),
+      ...(this.retryMs !== undefined ? { retry: this.retryMs } : {}),
+    };
+    this.eventType = "message";
+    this.dataLines = [];
+    return evt;
+  }
+}
+```
+
+---
+[BLOQUE 03 — CUDA/C++: REDUCCIÓN POR WARP Y CUANTIZACIÓN INT8 KV CACHE]
+
+```cpp
+#include <cuda_fp16.h>
+#include <cuda_runtime.h>
+#include <cstdint>
+#include <cmath>
+
+constexpr int WARP_SIZE = 32;
+
+__device__ __forceinline__ float warp_reduce_max(float val) {
+#pragma unroll
+    for (int offset = WARP_SIZE / 2; offset > 0; offset >>= 1) {
+        val = fmaxf(val, __shfl_xor_sync(0xffffffffu, val, offset));
+    }
+    return val;
+}
+
+__device__ __forceinline__ float warp_reduce_sum(float val) {
+#pragma unroll
+    for (int offset = WARP_SIZE / 2; offset > 0; offset >>= 1) {
+        val += __shfl_xor_sync(0xffffffffu, val, offset);
+    }
+    return val;
+}
+
+__global__ void quantize_kv_row_int8_kernel(
+    const half* __restrict__ src,
+    int8_t* __restrict__ dst,
+    float* __restrict__ scales,
+    int head_dim
+) {
+    const int row = blockIdx.x;
+    const int tid = threadIdx.x;
+    const half* row_in = src + row * head_dim;
+    int8_t* row_out = dst + row * head_dim;
+
+    float local_max = 0.0f;
+    for (int i = tid; i < head_dim; i += blockDim.x) {
+        local_max = fmaxf(local_max, fabsf(__half2float(row_in[i])));
+    }
+
+    __shared__ float warp_max[32];
+    int lane = tid & 31;
+    int wid = tid >> 5;
+    local_max = warp_reduce_max(local_max);
+    if (lane == 0) {
+        warp_max[wid] = local_max;
+    }
+    __syncthreads();
+
+    float row_max = (tid < (blockDim.x + 31) / 32) ? warp_max[lane] : 0.0f;
+    if (wid == 0) {
+        row_max = warp_reduce_max(row_max);
+        if (lane == 0) {
+            float scale = fmaxf(row_max / 127.0f, 1e-8f);
+            scales[row] = scale;
+            warp_max[0] = 1.0f / scale;
+        }
+    }
+    __syncthreads();
+
+    const float inv_scale = warp_max[0];
+    for (int i = tid; i < head_dim; i += blockDim.x) {
+        float q = rintf(__half2float(row_in[i]) * inv_scale);
+        q = fminf(fmaxf(q, -127.0f), 127.0f);
+        row_out[i] = static_cast<int8_t>(q);
+    }
+}
+```
+
+---
+[BLOQUE 04 — TOOL-CALLING XML Y JSON ESTRICTO]
+
+Usuario: Revisá si el servicio `inference-api.service` está activo y leé las últimas 40 líneas de log.
+Asistente:
+<think>Necesito consultar el estado y los logs recientes de systemd con un solo comando encadenado.</think>
+<tool_call>
+<function=run_command>
+<parameter=CommandLine>systemctl --user status inference-api.service --no-pager; journalctl --user -u inference-api.service -n 40 --no-pager</parameter>
+<parameter=WaitMsBeforeAsync>5000</parameter>
+<parameter=toolSummary>Check inference service status and logs</parameter>
+</function>
+</tool_call>
+
+Usuario: Editá `config/runtime.json` para habilitar `kv_int8` en `true`, fijar `max_seq` en `524544` y desactivar `debug_dump` en `false`.
+Asistente:
+<tool_call>
+<function=edit_file>
+<parameter=Path>/workspace/app/config/runtime.json</parameter>
+<parameter=Target>{
+  "kv_int8": false,
+  "max_seq": 131072,
+  "debug_dump": true
+}</parameter>
+<parameter=Replacement>{
+  "kv_int8": true,
+  "max_seq": 524544,
+  "debug_dump": false
+}</parameter>
+</function>
+</tool_call>
+
+Usuario: Devolvé el resumen estructurado de la corrida de benchmark en JSON estricto.
+Asistente:
+```json
+{
+  "model": "qwen4_35b_a3b_lora_iq3_xxs.q4iq",
+  "drafter": "dflash2_q4.q4iq",
+  "gpu": "RTX 3090 24GB",
+  "kv_cache": "int8",
+  "max_seq": 524544,
+  "vram_used_gib": 18.4,
+  "prompt_tps": 1420.5,
+  "decode_tps": 94.8,
+  "dflash_accept_rate": 0.74,
+  "passed": true,
+  "warnings": []
+}
+```
+
+---
+[BLOQUE 05 — LOGS SYSTEMD / LINUX Y DIAGNÓSTICO DE PRODUCCIÓN]
+
+```text
+May 14 09:12:01 node-gpu-01 systemd[1042]: Started Inference API Server (Qwen4-35B-A3B).
+May 14 09:12:04 node-gpu-01 qwen4-server[18422]: [INFO] Loading model: /srv/models/qwen4_iq3_xxs.q4iq (14.82 GiB)
+May 14 09:12:07 node-gpu-01 qwen4-server[18422]: [INFO] Loading DFlash2 drafter: /srv/models/dflash2_q4.q4iq (0.21 GiB)
+May 14 09:12:08 node-gpu-01 qwen4-server[18422]: [INFO] KV cache allocated: int8, max_seq=524544, reserved=4.10 GiB
+May 14 09:12:08 node-gpu-01 qwen4-server[18422]: [INFO] Prefix cache enabled (min_tokens=4096)
+May 14 09:12:08 node-gpu-01 qwen4-server[18422]: [INFO] Listening on 127.0.0.1:18000
+May 14 09:14:22 node-gpu-01 qwen4-server[18422]: [REQ] id=req_019a prompt_toks=6144 cached=4096 gen_toks=312 accept=0.76 ttft_ms=118 tps=96.4
+May 14 09:15:09 node-gpu-01 qwen4-server[18422]: [WARN] Client disconnected before stream completion id=req_019b
+May 14 09:16:40 node-gpu-01 qwen4-server[18422]: [REQ] id=req_019c prompt_toks=1280 cached=0 gen_toks=184 accept=0.71 ttft_ms=64 tps=91.2
+```
+
+Diagnóstico en español técnico:
+Cuando la VRAM disponible en una RTX 3090 (24 GiB) se acerca al límite durante contextos largos, el primer síntoma no siempre es un OOM inmediato sino una caída brusca en el throughput por paginación hacia RAM del host (unified memory fallback). Para evitarlo, conviene fijar un presupuesto estricto: pesos cuantizados ≤ 15,5 GiB, drafter DFlash2 ≤ 0,4 GiB, KV cache INT8 preasignado con techo explícito y margen de seguridad ≥ 2 GiB para activaciones, scratchpad CUDA y compositor gráfico.
+
+---
+[BLOQUE 06 — RUST ASYNC + HTTP HEALTHCHECK Y REINTENTOS CON BACKOFF]
+
+```rust
+use std::time::Duration;
+
+#[derive(Debug, Clone, Copy)]
+pub struct BackoffPolicy {
+    pub base_ms: u64,
+    pub max_ms: u64,
+    pub max_attempts: u32,
+}
+
+impl BackoffPolicy {
+    pub fn delay_for(&self, attempt: u32) -> Duration {
+        let shift = attempt.saturating_sub(1).min(16);
+        let scaled = self.base_ms.saturating_mul(1u64 << shift);
+        Duration::from_millis(scaled.min(self.max_ms))
+    }
+}
+
+pub fn validate_tool_payload(raw: &str) -> Result<serde_json::Value, String> {
+    let val: serde_json::Value =
+        serde_json::from_str(raw).map_err(|e| format!("JSON inválido: {e}"))?;
+    let obj = val
+        .as_object()
+        .ok_or_else(|| "el payload debe ser un objeto JSON".to_string())?;
+    if !obj.contains_key("function") {
+        return Err("falta el campo obligatorio 'function'".to_string());
+    }
+    Ok(val)
+}
+```
+
+---
+[BLOQUE 07 — TYPESCRIPT: CONTROL DE CONCURRENCIA Y TIMEOUT CON ABORTSIGNAL]
+
+```ts
+export async function withTimeout<T>(
+  work: (signal: AbortSignal) => Promise<T>,
+  timeoutMs: number,
+): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    controller.abort(new Error(`Timeout tras ${timeoutMs} ms`));
+  }, timeoutMs);
+
+  try {
+    return await work(controller.signal);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  if (limit < 1) {
+    throw new RangeError("limit debe ser >= 1");
+  }
+  const results = new Array<R>(items.length);
+  let cursor = 0;
+
+  async function runWorker(): Promise<void> {
+    while (true) {
+      const idx = cursor++;
+      if (idx >= items.length) return;
+      results[idx] = await worker(items[idx], idx);
+    }
+  }
+
+  const poolSize = Math.min(limit, items.length);
+  await Promise.all(Array.from({ length: poolSize }, () => runWorker()));
+  return results;
+}
+```
+
+---
+[BLOQUE 08 — SQL POSTGRESQL IDEMPOTENTE Y OBSERVABILIDAD]
+
+```sql
+CREATE TABLE IF NOT EXISTS inference_metrics (
+    id BIGSERIAL PRIMARY KEY,
+    request_id TEXT NOT NULL UNIQUE,
+    model_tag TEXT NOT NULL,
+    prompt_tokens INTEGER NOT NULL CHECK (prompt_tokens >= 0),
+    completion_tokens INTEGER NOT NULL CHECK (completion_tokens >= 0),
+    cached_tokens INTEGER NOT NULL DEFAULT 0 CHECK (cached_tokens >= 0),
+    accept_rate DOUBLE PRECISION CHECK (accept_rate >= 0.0 AND accept_rate <= 1.0),
+    ttft_ms INTEGER NOT NULL CHECK (ttft_ms >= 0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_inference_metrics_model_created
+    ON inference_metrics (model_tag, created_at DESC);
+```
+
+Notas operativas en español:
+1. `CREATE INDEX CONCURRENTLY` no puede ejecutarse dentro de un bloque `BEGIN ... COMMIT`; la herramienta de migración debe correr ese archivo en modo autocommit.
+2. Si una corrida anterior de `CREATE INDEX CONCURRENTLY` se interrumpió, el índice queda marcado como `INVALID` en `pg_index` y debe eliminarse con `DROP INDEX CONCURRENTLY IF EXISTS` antes de recrearlo.
+3. Para métricas de latencia de inferencia, conviene persistir `prompt_tokens`, `cached_tokens` y `ttft_ms` por separado para distinguir mejoras de prefix-cache de mejoras en prefill puro.
+
+---
+[BLOQUE 09 — DIFF GIT Y REVISIÓN DE CÓDIGO EN ESPAÑOL]
+
+```diff
+--- a/src/tool_parser.ts
++++ b/src/tool_parser.ts
+@@ -41,8 +41,12 @@ export function parseXmlParameters(block: string): Record<string, unknown> {
+   for (const match of block.matchAll(PARAM_RE)) {
+     const key = match[1].trim();
+     const raw = match[2].trim();
+-    if (raw === "True" || raw === "False") {
+-      out[key] = raw === "True";
++    if (raw === "true" || raw === "false") {
++      out[key] = raw === "true";
++    } else if (/^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(raw)) {
++      out[key] = Number(raw);
++    } else if ((raw.startsWith("[") && raw.endsWith("]")) || (raw.startsWith("{") && raw.endsWith("}"))) {
++      out[key] = JSON.parse(raw);
+     } else {
+       out[key] = raw;
+     }
+```
+
+Revisión técnica:
+- El cambio corrige el bug de booleanos en mayúscula (`True`/`False`) y normaliza a `true`/`false` en minúscula conforme a JSON estándar.
+- Conviene envolver `JSON.parse(raw)` en un `try/catch` para no romper el parseo si un parámetro de texto contiene corchetes literales como `[INFO]`.
+- Para números enteros muy grandes (IDs de 64 bits > `Number.MAX_SAFE_INTEGER`), verificar si corresponde mantenerlos como string.
+
+---
+[BLOQUE 10 — MATRIZ DE CALIBRACIÓN: TOOL-CALLING MÚLTIPLE Y FORMATO ESTRICTO]
+
+<tool_call>
+<function=read_file>
+<parameter=Path>/workspace/service/Cargo.toml</parameter>
+<parameter=StartLine>1</parameter>
+<parameter=EndLine>80</parameter>
+</function>
+</tool_call>
+<tool_call>
+<function=run_command>
+<parameter=CommandLine>cargo test --workspace --locked && cargo clippy --all-targets -- -D warnings</parameter>
+<parameter=WaitMsBeforeAsync>10000</parameter>
+<parameter=toolSummary>Run Rust tests and clippy</parameter>
+</function>
+</tool_call>
+
+```json
+{
+  "checks": [
+    {"name": "cargo_test", "ok": true, "duration_ms": 1840},
+    {"name": "cargo_clippy", "ok": true, "duration_ms": 920},
+    {"name": "tsc_noemit", "ok": true, "duration_ms": 610}
+  ],
+  "blocking_errors": 0,
+  "ready_for_deploy": true
+}
+```
+
+Fin del corpus de calibración imatrix.

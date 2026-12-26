@@ -1,0 +1,48 @@
+{"prompt":"Escribí en TypeScript un parser incremental de eventos SSE que maneje fragmentos parciales, líneas CRLF y cierre limpio."}
+{"prompt":"Implementá en Rust un ring buffer de tamaño fijo para métricas de latencia en microsegundos con cálculo de percentiles p50 y p99."}
+{"prompt":"Explicá en español conciso cómo diagnosticar un memory leak en un servicio systemd de Node.js sin reiniciar el servidor de inmediato."}
+{"prompt":"Generá una llamada XML <tool_call><function=read_file><parameter=Path>/workspace/README.md</parameter></function></tool_call> y explicá en una oración qué revisarías primero."}
+{"prompt":"Redactá una migración SQL idempotente en PostgreSQL para agregar un índice compuesto sin bloquear escrituras en producción."}
+{"prompt":"Revisá este patrón CUDA: usar `__shfl_xor_sync(0xffffffff, val, offset)` dentro de `if (tid < n)` y señalá el riesgo exacto."}
+{"prompt":"Escribí un helper en TypeScript estricto que valide un JSON desconocido contra una lista de claves requeridas y devuelva un tipo Result discriminado."}
+{"prompt":"Implementá en Rust un parser de archivos `.env` sin dependencias externas que ignore comentarios `#` y valide puertos numéricos."}
+{"prompt":"Devolvé únicamente JSON válido con `service`, `port`, `kv_int8` (booleano), `max_seq` y `endpoints` (array) para un servidor de inferencia local."}
+{"prompt":"Generá dos llamadas XML `<tool_call>` en paralelo para leer `/workspace/package.json` y `/workspace/tsconfig.json`."}
+{"prompt":"Explicá por qué un servicio systemd termina con código de salida 137 y qué dos comandos ejecutás primero para confirmarlo."}
+{"prompt":"Escribí en Rust una función de backoff exponencial con aritmética saturada y tope máximo en milisegundos."}
+{"prompt":"Implementá en TypeScript `mapWithConcurrency` preservando el orden de los resultados y rechazando `limit < 1`."}
+{"prompt":"Escribí un kernel CUDA sencillo para cuantizar filas FP16 a INT8 simétrico por fila devolviendo el factor de escala."}
+{"prompt":"Explicá en español técnico qué ventaja aporta `imatrix` al cuantizar un modelo MoE a `IQ3_XXS`."}
+{"prompt":"Compará brevemente entrenar un drafter especulativo con KL + CE frente a usar solo CE."}
+{"prompt":"Generá una llamada XML `<tool_call><function=run_command>` que ejecute `cargo test --locked` y `cargo clippy -- -D warnings` encadenados."}
+{"prompt":"Escribí en TypeScript un wrapper `withTimeout` usando `AbortController` que libere el timer siempre en `finally`."}
+{"prompt":"Indicá cómo verificar en Linux qué proceso ocupa el puerto TCP 18000 y cuánta VRAM consume en una GPU NVIDIA."}
+{"prompt":"Revisá este diff y señalá un edge case: convertir parámetros XML que empiezan con `[` usando `JSON.parse(raw)` sin `try/catch`."}
+{"prompt":"Escribí en Rust una función genérica `split_batches` que devuelva `Result<Vec<&[T]>, &'static str>` cuando `batch_size == 0`."}
+{"prompt":"Generá una llamada XML `<tool_call><function=edit_file>` para cambiar `DEFAULT_TIMEOUT_MS = 5000` por `15000` en `/workspace/src/config.ts`."}
+{"prompt":"Explicá cómo calcular el presupuesto de VRAM en una RTX 3090 (24 GB) combinando pesos `.q4iq`, DFlash2 y KV cache INT8."}
+{"prompt":"Escribí en TypeScript un type guard `isPlainObject(value: unknown)` que descarte `null` y arrays."}
+{"prompt":"Redactá un comando `rg` para detectar posibles secretos hardcodeados en un directorio de datasets antes de hacer commit."}
+{"prompt":"Explicá en español directo por qué `CREATE INDEX CONCURRENTLY` falla dentro de un bloque `BEGIN ... COMMIT` en PostgreSQL."}
+{"prompt":"Escribí en Rust un struct `TokenBudget` que descuente tokens con `checked_sub` y devuelva un error tipado si se excede el límite."}
+{"prompt":"Generá una llamada XML `<tool_call><function=write_file>` con `Overwrite` en `true` (minúscula) para escribir `/workspace/config/runtime.json`."}
+{"prompt":"Escribí una función en TypeScript que normalice booleanos en texto (`true`/`false`) y rechace `True`/`False` en mayúscula."}
+{"prompt":"Explicá qué causa un error del borrow checker al mantener `&v[0]` vivo mientras se llama a `v.push(x)` en Rust y cómo resolverlo."}
+{"prompt":"Escribí una consulta SQL en PostgreSQL para calcular p50, p95 y tasa promedio de aceptación por `model_tag` en las últimas 24 horas."}
+{"prompt":"Proponé un comando de validación rápida con `jq` y `wc` para verificar un archivo `.jsonl` antes de subirlo a Colab."}
+{"prompt":"Escribí en C++ una función `clamp_int8(float x)` usando `rintf` y saturación a `[-127, 127]`."}
+{"prompt":"Explicá en un párrafo cómo funciona el prefix caching en un servidor LLM y por qué mejora el TTFT en conversaciones con historial largo."}
+{"prompt":"Generá una llamada XML `<tool_call><function=run_command>` para verificar el estado de `inference-api.service` y sus últimas 30 líneas de journal."}
+{"prompt":"Escribí en TypeScript un cliente `fetchJson` con timeout, validación de `res.ok` y tipado seguro del error HTTP."}
+{"prompt":"Implementá en Rust un pequeño deduplicador de líneas preservando el orden original usando `HashSet`."}
+{"prompt":"Devolvé únicamente JSON válido describiendo el resultado de 3 checks (`cargo_test`, `tsc`, `jq_validate`) con `passed: true`."}
+{"prompt":"Explicá cómo detectar si un índice `CONCURRENTLY` quedó `INVALID` en PostgreSQL y cómo limpiarlo."}
+{"prompt":"Escribí en Rust un helper que valide que una ruta relativa no contenga segmentos `..` (path traversal)."}
+{"prompt":"Escribí en TypeScript un parser de argumentos CLI simple que soporte `--flag` booleano y `--key=value`."}
+{"prompt":"Explicá brevemente qué significa una caída de throughput sin OOM en CUDA cuando el driver hace fallback a memoria del host."}
+{"prompt":"Generá una llamada XML `<tool_call><function=run_command>` para inspeccionar el diff de `git` solo en archivos `.ts` y `.rs`."}
+{"prompt":"Escribí en SQL una tabla `eval_runs` con `id`, `model_name`, `accept_rate`, `tps` y `created_at` con constraints básicos."}
+{"prompt":"Implementá en Rust una función que formatee bytes a `KiB`, `MiB` o `GiB` con dos decimales."}
+{"prompt":"Escribí en TypeScript un retry exponencial con jitter para llamadas HTTP idempotentes que respete `AbortSignal`."}
+{"prompt":"Explicá en español conciso cómo validar la integridad de un artefacto `.q4iq` descargado usando `sha256sum`."}
+{"prompt":"Generá un JSON estricto con la configuración de entrenamiento LoRA (`r`, `lora_alpha`, `epochs`, `bf16`, `target_modules`)."}
