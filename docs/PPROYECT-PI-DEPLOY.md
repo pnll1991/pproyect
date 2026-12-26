@@ -42,7 +42,7 @@ El servicio viejo `qwen4-fast.service` (puerto 18000, Python/uv) está **failed/
           "input": ["text"],
           "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
           "contextWindow": 122880,
-          "maxTokens": 4096,
+          "maxTokens": 8192,
           "compat": {
             "supportsStore": false,
             "supportsDeveloperRole": false,
