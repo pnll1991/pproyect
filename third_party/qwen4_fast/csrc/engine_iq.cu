@@ -44,6 +44,7 @@
 #include "prefill_iq.hpp"
 #include "kernels_iq_sm86.cuh"
 #include "serve_request.hpp"
+#include "draft_bridge.hpp"
 #include "sampler_iq.hpp"
 
 using namespace q4iq;
@@ -2673,7 +2674,9 @@ struct Qwen4IQEngine {
         const std::function<void(int, int)>& on_progress = nullptr,
         const std::function<void(const int64_t*, int)>& on_tokens = nullptr,
         KvHeadShield* shield = nullptr,
-        bool skip_cache = false
+        bool skip_cache = false,
+        bool use_bridge = false,
+        DraftMetrics* metrics = nullptr
     ) {
         std::vector<int64_t> out;
         out.reserve(max_new);
@@ -2710,23 +2713,9 @@ struct Qwen4IQEngine {
 
         // Wave 4.5: 4-gram Multi-Slot Context Match + AIMD Adaptive Window (8 -> 16 -> 32 -> 64)!
         // Zero regression on Prose/Code/JSON (starts at T=8, no 3-gram false triggers); 1,100-1,600+ tok/s on Code Edits!
-        struct PosRing { int p[4] = {-1, -1, -1, -1}; int n = 0; };
-        std::unordered_map<uint64_t, PosRing> ngram4_pos;
-        auto hash4 = [](int64_t a, int64_t b, int64_t c, int64_t d) -> uint64_t {
-            uint64_t h = (uint64_t)a * 0x9E3779B97F4A7C15ULL;
-            h ^= (uint64_t)b * 0xBF58476D1CE4E5B9ULL;
-            h ^= (uint64_t)c * 0x94D049BB133111EBULL;
-            h ^= (uint64_t)d * 0x517CC1B727220A95ULL;
-            return h;
-        };
-        auto insert4 = [&](int idx) {
-            if (idx < 3) return;
-            auto& ring = ngram4_pos[hash4(hist[idx-3], hist[idx-2], hist[idx-1], hist[idx])];
-            ring.p[ring.n & 3] = idx;
-            ring.n++;
-        };
+        DraftIndex index;
         if (use_prompt_lookup) {
-            for (int i = 3; i < (int)hist.size() - 1; ++i) insert4(i);
+            for (int i = 3; i < (int)hist.size() - 1; ++i) index.insert(hist, i);
         }
 
         std::string reason = "length";
@@ -2745,9 +2734,8 @@ struct Qwen4IQEngine {
             if (use_prompt_lookup && hist.size() >= 4) {
                 size_t hs = hist.size();
                 int mpos = -1, best_ctx = -1, best_avail = 0;
-                auto it4 = ngram4_pos.find(hash4(hist[hs-4], hist[hs-3], hist[hs-2], hist[hs-1]));
-                if (it4 != ngram4_pos.end()) {
-                    const auto& ring = it4->second;
+                if (const auto* found = index.find(hist.data() + hs - 4)) {
+                    const auto& ring = *found;
                     int cnt = std::min(4, ring.n);
                     for (int r = 0; r < cnt; ++r) {
                         int cand = ring.p[(ring.n - 1 - r) & 3]; // most recent first
@@ -2785,10 +2773,31 @@ struct Qwen4IQEngine {
                 }
             }
 
-            if (shield && shield->active) shield->ensure_saved(cur_pos + T);
+            const int remaining = max_new - (int)out.size();
+            const bool try_bridge = use_bridge && use_prompt_lookup && !got_lookup && remaining >= 8;
+            DraftBridge bridge;
             CUDA_CHECK(cudaMemcpyAsync(d_pos, &cur_pos, sizeof(int), cudaMemcpyHostToDevice, stream));
-            bool sparse = (cur_pos + T > QSA_DENSE_END);
-            if (got_lookup) {
+            if (!got_lookup) {
+                if (!has_dflash) break;
+                CUDA_CHECK(cudaMemcpyAsync(d_df_anchor, &anchor, sizeof(int64_t), cudaMemcpyHostToDevice, stream));
+                CUDA_CHECK(cudaMemcpyAsync(d_df_ctx_len, &df_ctx_len, sizeof(int), cudaMemcpyHostToDevice, stream));
+                // UVA keeps the fused graph unless draft-conditioned lookup is requested.
+                if (ple_use_mmap || try_bridge) {
+                    CUDA_CHECK(cudaGraphLaunch(graph_df_draft, stream));
+                    CUDA_CHECK(cudaMemcpyAsync(draft_blk, d_df_block, 8 * sizeof(int64_t), cudaMemcpyDeviceToHost, stream));
+                    CUDA_CHECK(cudaStreamSynchronize(stream));
+                    if (try_bridge) {
+                        if (metrics) ++metrics->bridge_attempts;
+                        const int limit = std::min({max_verify_T, remaining, max_seq - cur_pos - 1});
+                        bridge = extend_draft(index, hist, draft_blk, limit);
+                        T = bridge.rows;
+                    }
+                }
+            }
+            // Protect the full chosen graph before it can overwrite a cached KV slab.
+            if (shield && shield->active) shield->ensure_saved(cur_pos + T);
+            const bool sparse = (cur_pos + T > QSA_DENSE_END);
+            if (got_lookup || ple_use_mmap || try_bridge) {
                 if (ple_use_mmap) stage_ple_rows(draft_blk, T);
                 CUDA_CHECK(cudaMemcpyAsync(d_tok_ids, draft_blk, (size_t)T * sizeof(int64_t), cudaMemcpyHostToDevice, stream));
                 cudaGraphExec_t g = nullptr;
@@ -2799,31 +2808,19 @@ struct Qwen4IQEngine {
                 else if (T == 16)  g = sparse ? graph_t16_sparse  : graph_t16_dense;
                 else               g = sparse ? graph_t8_sparse   : graph_t8_dense;
                 CUDA_CHECK(cudaGraphLaunch(g, stream));
-            } else if (has_dflash) {
-                T = 8;
-                CUDA_CHECK(cudaMemcpyAsync(d_df_anchor, &anchor, sizeof(int64_t), cudaMemcpyHostToDevice, stream));
-                CUDA_CHECK(cudaMemcpyAsync(d_df_ctx_len, &df_ctx_len, sizeof(int), cudaMemcpyHostToDevice, stream));
-                if (ple_use_mmap) {
-                    CUDA_CHECK(cudaGraphLaunch(graph_df_draft, stream));
-                    CUDA_CHECK(cudaMemcpyAsync(draft_blk, d_df_block, 8 * sizeof(int64_t), cudaMemcpyDeviceToHost, stream));
-                    CUDA_CHECK(cudaStreamSynchronize(stream));
-                    stage_ple_rows(draft_blk, 8);
-                    CUDA_CHECK(cudaMemcpyAsync(d_tok_ids, draft_blk, 8 * sizeof(int64_t), cudaMemcpyHostToDevice, stream));
-                    CUDA_CHECK(cudaGraphLaunch(sparse ? graph_t8_sparse : graph_t8_dense, stream));
-                } else {
-                    CUDA_CHECK(cudaGraphLaunch(sparse ? graph_df_verify_sparse : graph_df_verify_dense, stream));
-                    CUDA_CHECK(cudaMemcpyAsync(draft_blk, d_df_block, 8 * sizeof(int64_t), cudaMemcpyDeviceToHost, stream));
-                }
             } else {
-                break;
+                CUDA_CHECK(cudaGraphLaunch(sparse ? graph_df_verify_sparse : graph_df_verify_dense, stream));
+                CUDA_CHECK(cudaMemcpyAsync(draft_blk, d_df_block, 8 * sizeof(int64_t), cudaMemcpyDeviceToHost, stream));
             }
             CUDA_CHECK(cudaMemcpyAsync(verify_ids, d_out_ids, (size_t)T * sizeof(int64_t), cudaMemcpyDeviceToHost, stream));
             CUDA_CHECK(cudaStreamSynchronize(stream));
 
-            int n_acc = 1;
-            for (int k = 0; k < T - 1; ++k) {
-                if (verify_ids[k] == draft_blk[k + 1]) n_acc++;
-                else break;
+            const int matched = matched_proposals(draft_blk, verify_ids, T);
+            int n_acc = 1 + matched;  // pending root + exact prefix; exclude the target correction
+            if (bridge.width) {
+                for (int k = 0; k < n_acc; ++k) {
+                    if (is_stop(verify_ids[k])) { n_acc = k + 1; break; }
+                }
             }
             if (got_lookup) {
                 if (n_acc == T)          pl_win = std::min(max_verify_T, pl_win * 2);
@@ -2848,9 +2845,10 @@ struct Qwen4IQEngine {
                 int64_t tok = verify_ids[k];
                 out.push_back(tok);
                 hist.push_back(tok);
-                if (use_prompt_lookup && hist.size() >= 5) insert4((int)hist.size() - 2);
+                if (use_prompt_lookup && hist.size() >= 5) index.insert(hist, (int)hist.size() - 2);
                 if (is_stop(tok)) { stopped = true; reason = "stop"; break; }
             }
+            if (metrics) metrics->record(T, got_lookup, bridge, matched, (int)(out.size() - prev_sz));
             if (on_tokens && out.size() > prev_sz) {
                 on_tokens(out.data() + prev_sz, (int)(out.size() - prev_sz));
             }
@@ -3062,6 +3060,9 @@ int main(int argc, char** argv) {
     auto stop_ids = parse_i64_csv(stop_str);
 
     if (mode == "serve") {
+        // Per-process SREQ default. An explicit bridge=0/1 always wins.
+        const char* bridge_env = std::getenv("PPROYECT_DRAFT_BRIDGE");
+        const bool bridge_default = bridge_env && std::strcmp(bridge_env, "1") == 0;
         if (prefix_cache && dump_prof.empty()) {
             eng.enable_prefix_cache((size_t)std::max(0, vram_res) << 20, force_vram);
         }
@@ -3188,12 +3189,18 @@ int main(int argc, char** argv) {
                     cancel_flag.store(false, std::memory_order_relaxed);
                 }
             }
+            DraftMetrics metrics;
+            const bool speculative = eng.has_dflash && !sreq.params.needs_logits_sampler();
+            const bool bridge_enabled = sreq.params.bridge_enabled(speculative, bridge_default);
             if (pre_cancelled) {
+                if (sreq.params.metrics) metrics.print(sreq.req_id, bridge_enabled, 0, 0, 0, 0, 0);
                 printf("END %llu cancelled 0 0 0.000 0.0 1.00\n", (unsigned long long)sreq.req_id);
                 fflush(stdout);
                 continue;
             }
 
+            // Allow independent cold trajectories while saving this request's new checkpoints.
+            if (sreq.params.reset) eng.invalidate_prefix_cache();
             const int effective_matched = eng.has_prefix_cache_hit(sreq.ids) ? (int)sreq.ids.size() : 0;
             const bool do_shield = prefix_cache && q4iq::should_shield_probe(
                 (int)eng.prefix_ids.size(), eng.prefix_cache_min_tokens,
@@ -3205,7 +3212,11 @@ int main(int argc, char** argv) {
             }
 
             eng.set_ban_active(sreq.params.ban_cjk || ban_cjk_cli);
+            // Preserve actual progress even if cancellation resets the engine's live state.
+            int cached = 0, evaluated_rows = 0;
             auto on_progress = [&](int done, int total) {
+                cached = eng.cached_tokens;
+                evaluated_rows = done - cached;
                 printf("PRG %llu %d %d\n", (unsigned long long)sreq.req_id, done, total);
                 fflush(stdout);
             };
@@ -3227,7 +3238,8 @@ int main(int argc, char** argv) {
             } else if (eng.has_dflash) {
                 out = eng.generate_spec(
                     sreq.ids, sreq.max_new, stop_ids, true, pf_s, dec_s, avg_acc, &finish_reason,
-                    &cancel_flag, on_progress, on_tokens, shield.active ? &shield : nullptr, sreq.params.no_cache);
+                    &cancel_flag, on_progress, on_tokens, shield.active ? &shield : nullptr,
+                    sreq.params.no_cache, bridge_enabled, sreq.params.metrics ? &metrics : nullptr);
             } else {
                 out = eng.generate_nospec(
                     sreq.ids, sreq.max_new, stop_ids, pf_s, dec_s, &finish_reason,
@@ -3254,6 +3266,11 @@ int main(int argc, char** argv) {
                     sreq.ids.size(), out.size(), dec_tps, avg_acc, pf_s > 0 ? evaluated / pf_s : 0.0,
                     req_cached, evaluated, 1000.0 * pf_s, finish_reason.c_str(),
                     was_shielded ? (" | shield=" + std::to_string(saved_shield_toks)).c_str() : "");
+            if (sreq.params.metrics) {
+                if (!speculative && !out.empty()) metrics.verify_tokens = (int)out.size() - 1;
+                metrics.print(sreq.req_id, bridge_enabled, cached, evaluated_rows, (int)out.size(),
+                              pf_s, dec_s, was_shielded, saved_shield_toks);
+            }
             printf("END %llu %s %d %zu %.3f %.1f %.2f\n",
                    (unsigned long long)sreq.req_id, finish_reason.c_str(),
                    req_cached, evaluated, 1000.0 * pf_s, dec_tps, avg_acc);

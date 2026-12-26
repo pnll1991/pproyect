@@ -1,0 +1,48 @@
+v26.13.1
+Pi rep=1 cycles=1 mode=full
+Pi rep=1 cycles=1 mode=pi-summary
+Pi rep=1 cycles=1 mode=tc
+Pi rep=1 cycles=3 mode=full
+Pi rep=1 cycles=3 mode=pi-summary
+Pi rep=1 cycles=3 mode=tc
+✔ isolated Pi forwards the flag only inside its private adapter (1.415758ms)
+✔ native summary transport and literal branch use the installed Pi SDK, not a mock checkpoint (743.514712ms)
+✔ admission needs three consecutive checks after compute and RAM contention (2.035148ms)
+✔ incomplete provider and native evidence cannot advance the queue (5.661339ms)
+✔ recovery wall, overhead, answer time and token accounting precede the median (2.736885ms)
+✔ parity checks IDs, EOS reason and every prior prompt, ignoring row order across modes (2.471169ms)
+✔ one production reference can cover multiple matched repetitions without invented counters (4.327497ms)
+✔ shield reuse can exceed previous-prompt LCP, and counters use totals (0.807238ms)
+✔ incomplete trajectories are explicit, corrupt or duplicated requests fail (1.415798ms)
+✔ Pi verification charges summary, recovery and final answer once per branch (0.43561ms)
+✔ pinned Pi prompt, tool specials, UTF-8 and EOS handling (6.627791ms)
+✔ SREQ tracks EOS, timing, prompt accounting and IDs in both binaries (3.009476ms)
+✔ literal edits change exactly the designated declarations (30.266077ms)
+✔ zero, one and three omissions with a single in-session readback (598.178549ms)
+✔ immediate vs batched has the same endpoints, stable alone preserves the request (1984.259938ms)
+✔ ABA probes straddle the native shield threshold exactly (278.43838ms)
+✔ default and stable without requested omissions preserve complete histories (5.772871ms)
+✔ exact retrieval after three projections, immutable input, isolated references and source (1.293375ms)
+✔ unknown, unpaired, signed, image, error, oversize and retrieval tools stay intact (0.487559ms)
+✔ per-session entry and byte limits leave excess results fully visible (4.889447ms)
+✔ stabilizer holds changed results until the fifth eligible replacement (3.071443ms)
+✔ explicit old marker flushes after five deferred turns, or immediately above 1.15x (1.283336ms)
+✔ edits, rollbacks, retries, overflow, changed calls and recent markers pass through unchanged (2.805386ms)
+ℹ tests 23
+ℹ suites 0
+ℹ pass 23
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5133.313898
+CLI RPC: four flag combinations, isolated empty sessions OK
+Pi 1.12.0: context hook, 3 compactions, exact recovery, failed checkpoint, branch and session reset OK
+Stable-only Pi: explicit elision deferred, retry passed through OK
+Native Pi compaction with synthetic transport, defaults unchanged OK
+Qwen4 REQ/SREQ/Sampler admission passed
+Qwen4 DraftBridge CPU passed (16 rejection/bonus positions, 10000 random cases, 6192 bridges)
+{"model":"qwen4-35b-a3b-local","flags":[],"bridge":false,"gpu":false,"catalog":true,"ready":true}
+{"model":"qwen4-35b-a3b-local","flags":["--transparent-compact","--stable-history"],"bridge":true,"gpu":false,"catalog":true,"ready":true}
+aa5792bead1e8539a004003c1734ad24acf958294a39c40b3703dda7c4f544e2  build/qwen4_fast_iq_bridge
+3ba9214334820bff86b5414c6c4f7e40ae0c02949c38aaf7fcb466c3ccdc4470  third_party/qwen4_fast/qwen4_fast_iq

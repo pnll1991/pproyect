@@ -18,6 +18,14 @@ struct SamplingParams {
     uint64_t seed = 0;
     bool ban_cjk = false;
     bool no_cache = false;
+    bool bridge = false;
+    bool bridge_explicit = false;
+    bool metrics = false;
+    bool reset = false;
+
+    bool bridge_enabled(bool speculative, bool process_default) const {
+        return speculative && (bridge_explicit ? bridge : process_default);
+    }
 
     bool needs_logits_sampler() const {
         return temperature > 0.0f || repetition_penalty != 1.0f || presence_penalty != 0.0f;
@@ -100,14 +108,17 @@ inline bool parse_sampling_options(std::string_view opts, int vocab, SamplingPar
         if (eq == std::string_view::npos || eq == 0 || eq + 1 >= kv.size()) return false;
         const std::string_view k = kv.substr(0, eq);
         const std::string_view v = kv.substr(eq + 1);
-        if (k == "ban_cjk") {
+        if (k == "ban_cjk" || k == "no_cache" || k == "bridge" || k == "metrics" || k == "reset") {
             int b = 0;
             if (!parse_strict_int(v, b) || (b != 0 && b != 1)) return false;
-            p.ban_cjk = (b == 1);
-        } else if (k == "no_cache") {
-            int b = 0;
-            if (!parse_strict_int(v, b) || (b != 0 && b != 1)) return false;
-            p.no_cache = (b == 1);
+            if (k == "ban_cjk") p.ban_cjk = (b == 1);
+            else if (k == "no_cache") p.no_cache = (b == 1);
+            else if (k == "bridge") {
+                p.bridge = (b == 1);
+                p.bridge_explicit = true;
+            }
+            else if (k == "metrics") p.metrics = (b == 1);
+            else p.reset = (b == 1);
         } else if (k == "temp") {
             if (!parse_strict_float(v, p.temperature) || p.temperature < 0.0f || p.temperature > 10.0f) return false;
         } else if (k == "top_k") {
