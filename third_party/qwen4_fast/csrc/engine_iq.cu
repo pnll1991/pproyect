@@ -382,6 +382,8 @@ struct Qwen4IQEngine {
     int   *d_tile_exp = nullptr, *d_tile_start = nullptr, *d_tile_cnt = nullptr, *d_n_tiles = nullptr;
     float *d_hc_part4 = nullptr;
     uint32_t* d_exp_hist = nullptr; // optional [40, 256] frequency profile recorder
+    bool telemetry_spec = false;    // optional lossless DFlash2 + MoE verify telemetry
+    int* d_verify_n_act = nullptr;  // optional [NUM_LAYERS] unique active experts per verified block
     block_q8_1* d_moe_inter_q8 = nullptr;
     __nv_bfloat16 *d_sh_g = nullptr, *d_sh_u = nullptr, *d_sh_act = nullptr, *d_sh_out = nullptr;
     float* d_sh_gate_f32 = nullptr;
@@ -1373,6 +1375,10 @@ struct Qwen4IQEngine {
         CUDA_CHECK(cudaMalloc(&d_exp_off,       257 * sizeof(int)));
         CUDA_CHECK(cudaMalloc(&d_act_exp,       256 * sizeof(int)));
         CUDA_CHECK(cudaMalloc(&d_n_act,         sizeof(int)));
+        if (telemetry_spec) {
+            CUDA_CHECK(cudaMalloc(&d_verify_n_act, NUM_LAYERS * sizeof(int)));
+            CUDA_CHECK(cudaMemset(d_verify_n_act, 0, NUM_LAYERS * sizeof(int)));
+        }
         CUDA_CHECK(cudaMalloc(&d_sorted_tok,    (size_t)C * 8 * sizeof(int)));
         CUDA_CHECK(cudaMalloc(&d_sorted_slot,   (size_t)C * 8 * sizeof(int)));
         const size_t tile_bytes = moe_tile_capacity(C) * sizeof(int);
@@ -2094,6 +2100,9 @@ struct Qwen4IQEngine {
                         use_wl ? d_tile_exp : nullptr, use_wl ? d_tile_start : nullptr,
                         use_wl ? d_tile_cnt : nullptr, use_wl ? d_n_tiles : nullptr);
                 }
+                if (telemetry_spec && is_verify && d_verify_n_act != nullptr) {
+                    launch_record_verify_n_act(l);
+                }
                 int max_exp_grid = (B <= 8) ? 64 : ((B <= 16) ? 128 : 256);
                 if (exact_path) {
                     // Exact __dp4a grouped MoE (100% 0-diff across T=1, 8, 16, 32, 64, 128!)
@@ -2164,6 +2173,7 @@ struct Qwen4IQEngine {
     // Defined right below in global scope (tiny 20-line kernel)
     void launch_output_hc_and_lmhead(const __nv_bfloat16* norm_src, int lm_B);
     void launch_acc_exp_hist(int layer, int B);
+    void launch_record_verify_n_act(int layer);
     void enable_expert_profiler() {
         if (!d_exp_hist) {
             CUDA_CHECK(cudaMalloc(&d_exp_hist, NUM_LAYERS * NUM_EXPERTS * sizeof(uint32_t)));
@@ -2724,6 +2734,14 @@ struct Qwen4IQEngine {
         int pl_win = 8; // AIMD adaptive lookup window (8 -> 16 -> 32 -> 64 -> 128 on full accept!)
         int64_t draft_blk[256], verify_ids[256];
 
+        // Lossless speculative telemetry accumulators (active only when telemetry_spec is enabled)
+        int tel_df_steps = 0, tel_df_acc_sum = 0, tel_lk_steps = 0;
+        int tel_accept_hist[9] = {0}; // [1..8] for n_acc=1..8, [0] for n_acc>8
+        uint64_t tel_exp_sum = 0, tel_exp_samples = 0;
+        uint64_t tel_exp_t8_sum = 0, tel_exp_t8_samples = 0;
+        int tel_exp_min = NUM_EXPERTS + 1, tel_exp_max = 0;
+        int h_verify_n_act[NUM_LAYERS];
+
         while ((int)out.size() < max_new && cur_pos + 8 < max_seq) {
             if (cancel_flag && cancel_flag->load(std::memory_order_relaxed)) {
                 reason = "cancelled";
@@ -2838,6 +2856,31 @@ struct Qwen4IQEngine {
             if (has_dflash) df_ctx_len = cur_pos;
             steps++;
             total_acc += n_acc;
+            if (telemetry_spec) {
+                if (got_lookup) {
+                    tel_lk_steps++;
+                } else {
+                    tel_df_steps++;
+                    tel_df_acc_sum += n_acc;
+                }
+                tel_accept_hist[(n_acc >= 1 && n_acc <= 8) ? n_acc : 0]++;
+                if (d_verify_n_act != nullptr) {
+                    CUDA_CHECK(cudaMemcpyAsync(h_verify_n_act, d_verify_n_act,
+                                               NUM_LAYERS * sizeof(int), cudaMemcpyDeviceToHost, stream));
+                    CUDA_CHECK(cudaStreamSynchronize(stream));
+                    for (int l = 0; l < NUM_LAYERS; ++l) {
+                        int u = h_verify_n_act[l];
+                        tel_exp_sum += (uint64_t)u;
+                        tel_exp_samples++;
+                        if (T == 8) {
+                            tel_exp_t8_sum += (uint64_t)u;
+                            tel_exp_t8_samples++;
+                        }
+                        if (u < tel_exp_min) tel_exp_min = u;
+                        if (u > tel_exp_max) tel_exp_max = u;
+                    }
+                }
+            }
 
             const size_t prev_sz = out.size();
             bool stopped = false;
@@ -2858,6 +2901,26 @@ struct Qwen4IQEngine {
         CUDA_CHECK(cudaStreamSynchronize(stream));
         dec_sec = now_sec() - td0;
         avg_accept = (steps > 0) ? ((double)total_acc / steps) : 1.0;
+        if (telemetry_spec) {
+            const double df_avg = (tel_df_steps > 0) ? ((double)tel_df_acc_sum / tel_df_steps) : 0.0;
+            const double exp_mean = (tel_exp_samples > 0) ? ((double)tel_exp_sum / tel_exp_samples) : 0.0;
+            const double exp_t8_mean = (tel_exp_t8_samples > 0) ? ((double)tel_exp_t8_sum / tel_exp_t8_samples) : 0.0;
+            const int exp_min = (tel_exp_samples > 0) ? tel_exp_min : 0;
+            fprintf(stderr,
+                    "[TELEMETRY_SPEC] prompt_len=%zu out_tokens=%zu steps=%d avg_accept=%.3f "
+                    "dflash_steps=%d dflash_avg_accept=%.3f lookup_steps=%d "
+                    "accept_hist_1to8=%d,%d,%d,%d,%d,%d,%d,%d accept_gt8=%d "
+                    "unique_experts_mean=%.2f/%d unique_experts_t8_mean=%.2f/%d "
+                    "unique_experts_min=%d unique_experts_max=%d\n",
+                    prompt_ids.size(), out.size(), steps, avg_accept,
+                    tel_df_steps, df_avg, tel_lk_steps,
+                    tel_accept_hist[1], tel_accept_hist[2], tel_accept_hist[3], tel_accept_hist[4],
+                    tel_accept_hist[5], tel_accept_hist[6], tel_accept_hist[7], tel_accept_hist[8],
+                    tel_accept_hist[0],
+                    exp_mean, NUM_EXPERTS, exp_t8_mean, NUM_EXPERTS,
+                    exp_min, tel_exp_max);
+            fflush(stderr);
+        }
         if (finish_reason) *finish_reason = reason;
         return out;
     }
@@ -2873,6 +2936,16 @@ __global__ void __launch_bounds__(256) k_acc_exp_hist(
 void Qwen4IQEngine::launch_acc_exp_hist(int layer, int B) {
     int n = B * TOP_K;
     k_acc_exp_hist<<<(n + 255) / 256, 256, 0, stream>>>(d_topk_ids, n, d_exp_hist + (size_t)layer * NUM_EXPERTS);
+}
+
+__global__ void __launch_bounds__(32) k_record_verify_n_act(
+    const int* __restrict__ n_act, int* __restrict__ dst
+) {
+    if (threadIdx.x == 0) *dst = *n_act;
+}
+
+void Qwen4IQEngine::launch_record_verify_n_act(int layer) {
+    k_record_verify_n_act<<<1, 1, 0, stream>>>(d_n_act, d_verify_n_act + layer);
 }
 
 // Tiny exact stride-256 SiLU(x/4) helper for final output_hc collapse!
@@ -2966,6 +3039,42 @@ static std::vector<int64_t> parse_i64_csv(const std::string& s) {
     return v;
 }
 
+static void print_usage(const char* prog) {
+    printf(
+        "Usage: %s [options]\n"
+        "Options:\n"
+        "  -h, --help                     Show this help message and exit (no GPU init)\n"
+        "  --model <path>                 Path to .q4iq model weights\n"
+        "  --ple-gguf <path>              Path to PLE n-gram GGUF table\n"
+        "  --ple-io <uva|mmap>            PLE table I/O mode (default: uva)\n"
+        "  --dflash <path>                Path to DFlash2 drafter weights\n"
+        "  --df-vocab <N>                 DFlash2 vocab limit\n"
+        "  --kv <auto|bf16|int8|int4>     KV cache precision (default: auto; supports int4)\n"
+        "  --max-seq <N>                  Maximum sequence length (default: 65536)\n"
+        "  --max-new <N>                  Maximum new tokens to generate (default: 128)\n"
+        "  --mode <both|nospec|dflash2|hybrid|hybrid-both|serve>\n"
+        "  --ids <csv>                    Prompt token IDs (comma-separated)\n"
+        "  --ids-list <semi-csv>          Multiple prompts (semicolon-separated)\n"
+        "  --ids-file, --prompts-file <p> File with one CSV prompt per line\n"
+        "  --stop-ids <csv>               Stop token IDs\n"
+        "  --cvec <path>                  Optional control vector path\n"
+        "  --cvec-scale <f>               Control vector scale (default: 1.0)\n"
+        "  --expert-profile <path>        Hot expert profile (.q4ep)\n"
+        "  --dump-expert-profile <path>   Record and dump expert profile\n"
+        "  --ban-mask <path>              Token ban mask file\n"
+        "  --ban-cjk                      Enable CJK ban mask\n"
+        "  --prefix-cache-min-tokens <N>  Minimum tokens for prefix cache (default: 4096)\n"
+        "  --no-prefix-cache              Disable prefix cache\n"
+        "  --no-wy                        Disable WY prefill optimization\n"
+        "  --profile-step                 Profile single-step latency\n"
+        "  --vram-reserve-mb <N>          VRAM reserve in MiB (default: 384)\n"
+        "  --force-vram-mb <N>            Force VRAM cap in MiB (default: 0)\n"
+        "  --telemetry-spec               Enable lossless DFlash2 + MoE verify telemetry on stderr\n"
+        "                                 (also enabled via env QWEN4_TELEMETRY_SPEC=1; off by default)\n",
+        prog
+    );
+}
+
 int main(int argc, char** argv) {
     std::string model_path   = "models/qwen4_iq.q4iq";
     std::string ple_path     = "models/ngram/Qwen4-35B-A3B-ngram-IQ4_NL.gguf";
@@ -2987,11 +3096,15 @@ int main(int argc, char** argv) {
     bool profile_step = false;
     bool no_wy = false;
     bool ban_cjk_cli = false;
+    const char* tel_env = std::getenv("QWEN4_TELEMETRY_SPEC");
+    bool telemetry_spec = (tel_env != nullptr && std::strcmp(tel_env, "1") == 0);
 
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
         auto next = [&]() -> std::string { return (i + 1 < argc) ? argv[++i] : ""; };
-        if      (a == "--model")           model_path   = next();
+        if      (a == "-h" || a == "--help") { print_usage(argv[0]); return 0; }
+        else if (a == "--model")           model_path   = next();
+        else if (a == "--telemetry-spec")  telemetry_spec = true;
         else if (a == "--ple-gguf")        ple_path     = next();
         else if (a == "--ple-io")          ple_io       = next();
         else if (a == "--dflash")          dflash_path  = next();
@@ -3035,6 +3148,7 @@ int main(int argc, char** argv) {
     eng.ple_use_mmap = (ple_io == "mmap");
     eng.prefix_cache_min_tokens = std::max(0, prefix_cache_min_tokens);
     eng.ban_mask_path = ban_mask_path;
+    eng.telemetry_spec = telemetry_spec;
     eng.init(model_path, ple_path, dflash_path, cvec_path, exp_prof, max_seq, kv_mode, vram_res, force_vram, cvec_scale);
     if (ban_cjk_cli) eng.set_ban_active(true);
     if (!dump_prof.empty()) eng.enable_expert_profiler();
